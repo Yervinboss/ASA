@@ -15,15 +15,26 @@ function conv(testo, b) {
 const SC = 'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ'
 
 function maiuscoletto(testo) {
-  return [...testo.toLowerCase()].map(ch => {
+  return [...String(testo).toLowerCase()].map(ch => {
     const i = ch.charCodeAt(0) - 97
     return i >= 0 && i < 26 ? SC[i] : ch
   }).join('')
 }
 
+const serif = t => conv(String(t), SERIF)
+
+function intestazione(icona, titolo) {
+  return [
+    '╭━━━━━━━━━━━━━━━━━━╮',
+    `   ${icona} *${serif(String(titolo).toUpperCase())}*`,
+    '╰━━━━━━━━━━━━━━━━━━╯',
+  ].join('\n')
+}
+
 module.exports = {
-  grassetto: t => conv(t, BOLD),
-  mono: t => conv(t, MONO),
-  serif: t => conv(t, SERIF),
+  grassetto: t => conv(String(t), BOLD),
+  mono: t => conv(String(t), MONO),
+  serif,
   maiuscoletto,
+  intestazione,
 }

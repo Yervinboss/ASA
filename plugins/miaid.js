@@ -3,6 +3,11 @@ module.exports = {
   nascosto: true,
   cmd: ['miaid'],
   run: async ({ m, reply }) => {
-    await reply('ID: ' + (m.key.participant || m.key.remoteJid))
+    const k = m.key
+    await reply([
+      'ID: ' + (k.participant || k.remoteJid),
+      ...(k.participantAlt || k.remoteJidAlt ? ['ID alternativo: ' + (k.participantAlt || k.remoteJidAlt)] : []),
+      'Chat: ' + k.remoteJid,
+    ].join('\n'))
   },
 }

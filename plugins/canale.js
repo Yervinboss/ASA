@@ -6,8 +6,8 @@ module.exports = {
   categoria: 'canale',
   desc: 'Il canale ufficiale di Asa',
   cmd: ['canale', 'channel'],
-  run: async ({ reply }) => {
-    await reply([
+  run: async ({ nativo }) => {
+    const testo = [
       '╭━━━━━━━━━━━━━━━━━━╮',
       `   📢 *${serif('CANALE UFFICIALE')}*`,
       '╰━━━━━━━━━━━━━━━━━━╯',
@@ -18,6 +18,10 @@ module.exports = {
       config.canale.link,
       '',
       config.stile.firma,
-    ].join('\n'))
+    ].join('\n')
+    await nativo(testo, [
+      { text: '⚔️ Segui il canale', url: config.canale.link },
+      { text: '📋 Copia link', copy: config.canale.link },
+    ])
   },
 }

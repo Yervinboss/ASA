@@ -1,0 +1,241 @@
+const fs = require('fs')
+const path = require('path')
+const config = require('./config')
+const { serif, maiuscoletto } = require('./stile')
+const { durata, numeroDi } = require('./lib')
+
+const T = '`'.repeat(3)
+const NUM = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣']
+const MODI = ['nativeflow', 'lista', 'bottoni', 'carousel', 'testo']
+const avvio = Date.now()
+
+const pre = () => config.prefisso
+const visibili = (plugins) => [...new Set(plugins.values())].filter(x => x.categoria && !x.nascosto)
+const comandiDi = (plugins, id) => visibili(plugins).filter(x => x.categoria === id)
+const percorsoImmagine = () => path.resolve(__dirname, config.menu.immagine)
+const immagine = () => (fs.existsSync(percorsoImmagine()) ? percorsoImmagine() : null)
+
+function trovaCategoria(t) {
+  const x = String(t || '').toLowerCase().trim()
+  return config.categorie.find((c, i) => String(i + 1) === x || c.id === x || c.titolo.toLowerCase() === x)
+}
+
+// modo del menu: richiesto a mano > config > automatico in base al dispositivo
+function scegliModo(ctx, forzato) {
+  if (MODI.includes(forzato)) return forzato
+  if (config.menu.modo !== 'auto') return config.menu.modo
+  return ctx.disp === 'android' ? 'nativeflow' : config.menu.modoAltri
+}
+
+// ───────── testi ─────────
+
+function schermata(ctx, aiuto) {
+  const { m, plugins, chi } = ctx
+  const num = numeroDi(chi)
+  const nome = m.pushName || 'Guerriero'
+  const totale = visibili(plugins).length
+  const righe = config.categorie.map((c, i) => {
+    const n = comandiDi(plugins, c.id).length
+    return `${NUM[i] || (i + 1) + '.'} ${c.icona} *${serif(c.titolo.toUpperCase())}*  _${n || 'presto'}_`
+  })
+  const suggerimento = aiuto === 'bottone' ? 'tocca il pulsante qui sotto' : 'rispondi a questo messaggio con il numero'
+  return [
+    '╭━━━━━━━━━━━━━━━━━━╮',
+    `   ⚔️ *${serif(config.nome.toUpperCase())}* · ${maiuscoletto(config.menu.sottotitolo)} 🩸`,
+    '╰━━━━━━━━━━━━━━━━━━╯',
+    '',
+    `Saluti, @${num}! ⚔️`,
+    `Benvenuto nel campo di battaglia di *${serif(config.nome.toUpperCase())}*.`,
+    '',
+    `_${config.menu.citazione}_ 🕯️`,
+    '',
+    `──➤ ⚔️ ${T}CONTRATTISTA${T}`,
+    `✧ *Nome* : ${nome}`,
+    `✧ *Tag* : @${num}`,
+    `✧ *Prefisso* : ${pre()}`,
+    `✧ *Comandi* : ${totale}`,
+    `✧ *Attiva da* : ${durata(Date.now() - avvio)}`,
+    '',
+    ...righe,
+    '',
+    `_${maiuscoletto(suggerimento)}_`,
+    config.stile.firma,
+  ].join('\n')
+}
+
+function righeCategoria(cat, plugins) {
+  const lista = comandiDi(plugins, cat.id)
+  const righe = lista.length
+    ? lista.map(x => `┃ ➤ ${pre()}${x.cmd[0]}${x.uso ? ' ' + x.uso : ''}${x.desc ? ' · ' + x.desc : ''}`)
+    : ['┃ ' + maiuscoletto('in arrivo')]
+  return [`┏━━ ${cat.icona} *${serif(cat.titolo.toUpperCase())}*`, ...righe, '┗━━━━━━━━━━']
+}
+
+function testoCategoria(cat, plugins) {
+  return [...righeCategoria(cat, plugins), '', `${pre()}menu ${maiuscoletto('per tornare indietro')}`].join('\n')
+}
+
+// ───────── sezioni per liste e bottoni ─────────
+
+function sezioniCategorie(plugins) {
+  const scorciatoie = ['ping', 'info', 'canale']
+    .filter(c => plugins.has(c))
+    .map(c => ({ header: '', title: pre() + c, description: plugins.get(c).desc || '', id: pre() + c }))
+  const sezioni = [{
+    title: '📜 Categorie',
+    rows: config.categorie.map(c => {
+      const n = comandiDi(plugins, c.id).length
+      return { header: '', title: `${c.icona} ${c.titolo}`, description: n ? `${n} comandi` : 'In arrivo', id: `${pre()}menu ${c.id}` }
+    }),
+  }]
+  if (scorciatoie.length) sezioni.push({ title: '⚡ Scorciatoie', rows: scorciatoie })
+  return sezioni
+}
+
+// WhatsApp accetta poche righe per sezione: le divido a blocchi da 10
+function sezioniComandi(cat, lista) {
+  const righe = lista.map(x => ({ header: '', title: pre() + x.cmd[0], description: x.desc || '', id: pre() + x.cmd[0] }))
+  const sezioni = []
+  for (let i = 0; i < righe.length; i += 10) {
+    const n = righe.length > 10 ? ' ' + (i / 10 + 1) : ''
+    sezioni.push({ title: `${cat.icona} ${cat.titolo}${n}`, rows: righe.slice(i, i + 10) })
+  }
+  return sezioni
+}
+
+// stesse sezioni ma nel formato del messaggio "lista" classico (rowId al posto di id)
+const perLista = (sezioni) => sezioni.map(s => ({
+  title: s.title,
+  rows: s.rows.map(r => ({ title: r.title, description: r.description, rowId: r.id })),
+}))
+
+// ───────── invio con fallback ─────────
+
+async function provaInvio(tentativi, timeout = 25000) {
+  for (const [nome, invia] of tentativi) {
+    let timer
+    try {
+      const r = await Promise.race([
+        invia(),
+        new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout dopo ' + timeout / 1000 + 's')), timeout) }),
+      ])
+      console.log('Inviato con il metodo:', nome)
+      return r
+    } catch (e) {
+      console.log('Invio fallito con', nome, '->', e.message)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  return null
+}
+
+async function inviaMenu(ctx, forzato) {
+  const { sock, jid, m, plugins, chi } = ctx
+  const modo = scegliModo(ctx, forzato)
+  const img = immagine()
+  const sezioni = sezioniCategorie(plugins)
+  const media = (t) => (img ? { image: { url: img }, caption: t } : { text: t })
+  const conBottone = schermata(ctx, 'bottone')
+  const conNumero = schermata(ctx, 'numero')
+  const rapidi = [
+    ...(config.canale.link ? [{ text: '📢 Canale', url: config.canale.link }] : []),
+    ...(plugins.has('ping') ? [{ text: '🏓 Ping', id: pre() + 'ping' }] : []),
+  ]
+  const citata = { quoted: m }
+
+  const metodi = {
+    nativeflow: () => sock.sendMessage(jid, {
+      ...media(conBottone), mentions: [chi], footer: config.stile.firma,
+      nativeFlow: [{ text: '📜 Categorie', sections: sezioni }, ...rapidi],
+    }, citata),
+
+    lista: () => {
+      if (ctx.gruppo) throw new Error('la lista funziona solo in chat privata')
+      return sock.sendMessage(jid, {
+        text: conBottone, mentions: [chi], footer: config.stile.firma,
+        title: `⚔️ ${config.nome}`, buttonText: '📜 Categorie', sections: perLista(sezioni),
+      }, citata)
+    },
+
+    bottoni: () => sock.sendMessage(jid, {
+      ...media(conBottone), mentions: [chi], footer: config.stile.firma,
+      buttons: [{ text: '📜 Categorie', sections: sezioni }, ...(plugins.has('ping') ? [{ text: '🏓 Ping', id: pre() + 'ping' }] : [])],
+    }, citata),
+
+    carousel: () => sock.sendMessage(jid, {
+      text: conBottone, mentions: [chi], footer: config.stile.firma,
+      cards: config.categorie.slice(0, 10).map(c => ({
+        ...(img ? { image: { url: img } } : {}),
+        caption: `${c.icona} *${serif(c.titolo.toUpperCase())}*\n_${comandiDi(plugins, c.id).length || 'presto'} comandi_`,
+        footer: config.stile.firma,
+        nativeFlow: [{ text: `📂 Apri ${c.titolo}`, id: `${pre()}menu ${c.id}` }],
+      })),
+    }, citata),
+
+    testo: () => sock.sendMessage(jid, { ...media(conNumero), mentions: [chi] }, citata),
+  }
+
+  const tentativi = [[modo, metodi[modo]]]
+  if (modo !== 'testo') tentativi.push(['testo', metodi.testo])
+  tentativi.push(['solo testo', () => sock.sendMessage(jid, { text: conNumero, mentions: [chi] }, citata)])
+
+  const inviato = await provaInvio(tentativi)
+  if (inviato?.key?.id) {
+    // chi risponde con il numero (o il nome) della categoria la apre
+    ctx.attendi(inviato.key.id, async (risposta, nuovo) => {
+      const cat = trovaCategoria(risposta)
+      if (!cat) return false
+      await inviaCategoria(nuovo, cat)
+      return true
+    })
+  }
+  return inviato
+}
+
+async function inviaCategoria(ctx, cat) {
+  const { sock, jid, m, plugins } = ctx
+  const lista = comandiDi(plugins, cat.id)
+  const modo = scegliModo(ctx)
+  const testo = testoCategoria(cat, plugins)
+  const citata = { quoted: m }
+  const tentativi = []
+
+  if (modo === 'lista' && !ctx.gruppo && lista.length) {
+    tentativi.push(['lista', () => sock.sendMessage(jid, {
+      text: testo, footer: config.stile.firma, title: `${cat.icona} ${cat.titolo}`,
+      buttonText: '📋 Comandi', sections: perLista(sezioniComandi(cat, lista)),
+    }, citata)])
+  } else if (modo !== 'testo') {
+    tentativi.push(['nativeflow', () => sock.sendMessage(jid, {
+      text: testo, footer: config.stile.firma,
+      nativeFlow: [
+        ...(lista.length ? [{ text: '📋 Comandi', sections: sezioniComandi(cat, lista) }] : []),
+        { text: '⬅️ Menu', id: pre() + 'menu' },
+      ],
+    }, citata)])
+  }
+  tentativi.push(['testo', () => sock.sendMessage(jid, { text: testo }, citata)])
+  return provaInvio(tentativi)
+}
+
+// tabella con tutti i comandi (rich response), se non supportata manda il testo
+async function inviaTutti(ctx) {
+  const righe = []
+  for (const c of config.categorie) {
+    for (const x of comandiDi(ctx.plugins, c.id)) righe.push([pre() + x.cmd[0], c.titolo, x.desc || '-'])
+  }
+  const riserva = config.categorie.map(c => righeCategoria(c, ctx.plugins).join('\n')).join('\n\n')
+  return ctx.speciale({
+    disclaimerText: config.stile.firma,
+    richResponse: [
+      { text: `Tutti i comandi di ${config.nome}` },
+      { title: 'Comandi', table: [{ isHeading: true, items: ['Comando', 'Categoria', 'Descrizione'] }, ...righe.map(items => ({ isHeading: false, items }))] },
+    ],
+  }, riserva)
+}
+
+module.exports = {
+  MODI, percorsoImmagine, trovaCategoria, scegliModo, comandiDi,
+  inviaMenu, inviaCategoria, inviaTutti,
+}

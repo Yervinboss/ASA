@@ -1,12 +1,9 @@
-const testi = {
-  giochi: '⚔️ Giochi e RPG: in arrivo.',
-  musica: '🎵 Musica: in arrivo.',
-  strumenti: '🛠️ Strumenti: in arrivo.',
-  gruppo: '👥 Gruppo: in arrivo.',
-}
+const config = require('../config')
+const ui = require('../ui')
 
+// .giochi .musica .strumenti .gruppo ... aprono la pagina della categoria
 module.exports = {
   nome: 'categorie',
-  cmd: Object.keys(testi),
-  run: async ({ comando, reply }) => reply(testi[comando]),
+  cmd: config.categorie.map(c => c.id).filter(id => id !== 'canale'),
+  run: async (ctx) => ui.inviaCategoria(ctx, ui.trovaCategoria(ctx.comando)),
 }
