@@ -1,3 +1,5 @@
+const { box } = require('../stile')
+
 module.exports = {
   nome: 'calc',
   categoria: 'strumenti',
@@ -15,6 +17,6 @@ module.exports = {
     let r
     try { r = Function('"use strict"; return (' + espr + ')')() } catch { return reply('Operazione non valida.') }
     if (typeof r !== 'number' || !Number.isFinite(r)) return reply('Il risultato non è un numero valido.')
-    await reply(`🧮 ${testo} = *${Math.round(r * 1e10) / 1e10}*`)
+    await reply(box('🧮', 'calcolatrice', [`✧ *Operazione* : ${testo}`, `✧ *Risultato* : ${Math.round(r * 1e10) / 1e10}`], 'strumenti'))
   },
 }

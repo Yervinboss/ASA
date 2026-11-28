@@ -1,7 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const config = require('./config')
-const { serif, maiuscoletto, grassetto, intestazione, riquadro } = require('./stile')
+const { sangue, maiuscoletto, intestazione, riquadro, frase } = require('./stile')
 const { durata, numeroDi } = require('./lib')
 
 const T = '`'.repeat(3)
@@ -35,6 +35,7 @@ function schermata(ctx, aiuto) {
   const { m, plugins, chi } = ctx
   const num = numeroDi(chi)
   const nome = m.pushName || 'Guerriero'
+  const rif = aiuto === 'bottone' ? nome : '@' + num
   const totale = visibili(plugins).length
   const blocchi = config.categorie.map(c => {
     const lista = comandiDi(plugins, c.id)
@@ -47,16 +48,18 @@ function schermata(ctx, aiuto) {
   return [
     intestazione('⚔️', config.nome + ' · ' + config.menu.sottotitolo),
     '',
-    `Saluti, @${num}! 🪚`,
+    `Saluti, ${rif}! 🪚`,
     '',
-    `──➤ ⛓️ *${grassetto('CONTRATTISTA')}*`,
+    `──➤ ⛓️ *${sangue('CONTRATTISTA')}*`,
     `✧ *Nome* : ${nome}`,
-    `✧ *Tag* : @${num}`,
+    `✧ *Tag* : ${rif}`,
     `✧ *Prefisso* : ${pre()}`,
     `✧ *Comandi* : ${totale}`,
     `✧ *Attiva da* : ${durata(Date.now() - avvio)}`,
     '',
     ...(aiuto === 'bottone' ? [] : [blocchi.join('\n\n'), '']),
+    `_${frase()}_`,
+    "",
     `_${maiuscoletto(suggerimento)}_`,
     config.stile.firma,
   ].join('\n')
@@ -139,7 +142,7 @@ async function inviaMenu(ctx, forzato) {
   let fotoInviata = false
   const prima = async () => {
     if (!separata || fotoInviata) return
-    await sock.sendMessage(jid, { senzaCanale: true, image: { url: img }, caption: config.stile.firma }, citata)
+    await sock.sendMessage(jid, { senzaCanale: true, image: { url: img } }, citata)
     fotoInviata = true
   }
   const media = (t) => (img && !separata && !fotoInviata ? { image: { url: img }, caption: t } : { text: t })
@@ -174,7 +177,7 @@ async function inviaMenu(ctx, forzato) {
       text: conBottone, mentions: [chi], footer: config.stile.firma,
       cards: config.categorie.slice(0, 10).map(c => ({
         ...(img ? { image: { url: img } } : {}),
-        caption: `${c.icona} *${serif(c.titolo.toUpperCase())}*\n_${comandiDi(plugins, c.id).length || 'presto'} comandi_`,
+        caption: `${c.icona} *${sangue(c.titolo.toUpperCase())}*\n_${comandiDi(plugins, c.id).length || 'presto'} comandi_`,
         footer: config.stile.firma,
         nativeFlow: [{ text: `📂 Apri ${c.titolo}`, id: `${pre()}menu ${c.id}` }],
       })),

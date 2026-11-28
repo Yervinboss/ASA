@@ -105,3 +105,10 @@ const benvenuto = (sock, jid, gruppo, azione) => disegna({
 })
 
 module.exports = { profilo, livello, benvenuto, pulisci }
+
+// ASA-DIAVOLO: carta dell'evocazione (usata da .evoca)
+module.exports.diavolo = (sock, jid, u, d, r, atk, copie) => disegna({
+  sock, jid, titolo: 'evocazione', nome: u.nome || numeroDi(jid),
+  righe: [d.corto, 'Rarita ' + r.nome, 'Attacco +' + atk, 'Copie ' + copie],
+  piede: d.mossa,
+})

@@ -193,3 +193,108 @@ module.exports = {
   dispositivo, durata, megabyte, pausa, tronca, log, creaCache, gruppiCache, messaggiCache, coincide,
   applicaCanale, caricaPlugin,
 }
+
+// ═══════════════ POTENZIAMENTO: archivio, estetica e utilità ═══════════════
+
+// archivio su file (./dati/<nome>.json): modifichi `dati` e chiami salva(), ci pensa lui a scrivere
+// (scrittura sicura con file temporaneo, e salvataggio finale quando il bot si spegne)
+const CARTELLA_DATI = path.join(__dirname, 'dati')
+function archivio(nome, predefinito = {}) {
+  const file = path.join(CARTELLA_DATI, nome + '.json')
+  let letto = {}
+  try { letto = JSON.parse(fs.readFileSync(file, 'utf8')) } catch {}
+  const dati = { ...JSON.parse(JSON.stringify(predefinito)), ...letto }
+  let timer = null
+  const scrivi = () => {
+    timer = null
+    try {
+      fs.mkdirSync(CARTELLA_DATI, { recursive: true })
+      fs.writeFileSync(file + '.tmp', JSON.stringify(dati, null, 2))
+      fs.renameSync(file + '.tmp', file)
+    } catch (e) { log('Errore nel salvataggio di', nome, '->', e.message) }
+  }
+  const salva = () => { if (!timer) timer = setTimeout(scrivi, 1500) }   // più modifiche ravvicinate = una sola scrittura
+  const subito = () => { clearTimeout(timer); scrivi() }
+  process.on('exit', () => { if (timer) subito() })
+  return { dati, salva, subito }
+}
+
+// riquadro elegante per i messaggi WhatsApp
+function cornice(titolo, righe = [], piede) {
+  const corpo = [].concat(righe).flatMap(r => String(r).split('\n'))
+  const out = ['╭━━━「 ' + titolo + ' 」━━━']
+  for (const r of corpo) out.push(r === '' ? '┃' : '┃ ' + r)
+  out.push('╰━━━━━━━━━━━━━━━━')
+  const firma = piede || config.stile?.firma
+  if (firma) out.push('_' + firma + '_')
+  return out.join('\n')
+}
+
+const elenco = (voci, simbolo = '◦') => voci.map(v => simbolo + ' ' + v)
+const numerato = (voci) => voci.map((v, i) => (i + 1) + '. ' + v)
+
+// barra di avanzamento: barra(7, 10) → ███████░░░ 70%
+function barra(valore, max, larghezza = 10) {
+  const p = max > 0 ? Math.min(1, Math.max(0, valore / max)) : 0
+  const n = Math.round(p * larghezza)
+  return '█'.repeat(n) + '░'.repeat(larghezza - n) + ' ' + Math.round(p * 100) + '%'
+}
+
+const scegli = (lista) => lista[Math.floor(Math.random() * lista.length)]
+const casuale = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min
+const maiuscola = (t) => String(t ?? '').charAt(0).toUpperCase() + String(t ?? '').slice(1)
+const migliaia = (n) => Number(n).toLocaleString('it-IT')
+
+// "90s", "15m", "2h", "3g" → millisecondi (null se non valido). Senza unità = minuti
+function leggiDurata(t) {
+  const x = String(t ?? '').trim().toLowerCase().match(/^(\d+)\s*(s|m|h|g|d)?$/)
+  if (!x) return null
+  return Number(x[1]) * ({ s: 1e3, m: 6e4, h: 36e5, g: 864e5, d: 864e5 }[x[2] || 'm'])
+}
+
+// distanza tra due parole (serve per il "intendevi ...?" quando sbagli un comando)
+function distanza(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
+  for (let j = 1; j <= b.length; j++) d[0][j] = j
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
+  }
+  return d[a.length][b.length]
+}
+
+function simile(parola, lista, max = 2) {
+  let migliore = null
+  let minimo = max + 1
+  for (const x of lista) {
+    const dist = distanza(parola, x)
+    if (dist < minimo) { minimo = dist; migliore = x }
+  }
+  return migliore
+}
+
+// raggruppa i plugin per categoria (campo `categoria` del plugin, "altro" se manca); i nascosti restano fuori
+function categorie(plugins) {
+  const mappa = new Map()
+  for (const p of new Set(plugins.values())) {
+    if (p.nascosto) continue
+    const c = String(p.categoria || p.cat || 'altro').toLowerCase()
+    if (!mappa.has(c)) mappa.set(c, [])
+    mappa.get(c).push(p)
+  }
+  const ordine = (c) => c === 'altro' ? '~' : c
+  return new Map([...mappa].sort((a, b) => ordine(a[0]).localeCompare(ordine(b[0]))))
+}
+
+// tutti i numeri/ID con cui una persona può comparire (numero normale e LID)
+const identita = (p) => [...new Set([p.id, p.lid, p.phoneNumber, p.jid].filter(Boolean).map(numeroDi))]
+const identitaMessaggio = (m) => [...new Set(
+  [m.key.participant, m.key.participantAlt, m.key.remoteJidAlt, m.key.remoteJid]
+    .filter(j => j && !j.endsWith('@g.us')).map(numeroDi).filter(Boolean)
+)]
+
+Object.assign(module.exports, {
+  archivio, cornice, elenco, numerato, barra, scegli, casuale, maiuscola, migliaia,
+  leggiDurata, distanza, simile, categorie, identita, identitaMessaggio,
+})

@@ -1,8 +1,8 @@
+const config = require('./config')
+
 const BOLD = { maiusc: 0x1D5D4, minusc: 0x1D5EE, cifre: 0x1D7EC }
 const MONO = { maiusc: 0x1D670, minusc: 0x1D68A, cifre: 0x1D7F6 }
 const FRAK = { maiusc: 0x1D56C, minusc: 0x1D586, cifre: null }
-const SCRIPT = { maiusc: 0x1D4D0, minusc: 0x1D4EA, cifre: null }
-const SBI = { maiusc: 0x1D63C, minusc: 0x1D656, cifre: null }
 const SERIF = { maiusc: 0x1D400, minusc: 0x1D41A, cifre: 0x1D7CE }
 
 function conv(testo, b) {
@@ -24,15 +24,19 @@ function maiuscoletto(testo) {
   }).join('')
 }
 
-const serif = t => conv(String(t), SERIF)
-
-// stile "Chainsaw Man": gotico spezzato + sangue + motosega
 const sangue = t => conv(String(t), FRAK)
+const perCat = (id, t) => sangue(t)
 const LINEA = '━━━━━━━━━━━━━━━━'
 
-// ogni categoria ha il suo carattere; il resto usa il grassetto pulito (più leggibile)
-const FONT_CAT = { giochi: FRAK, musica: SCRIPT, strumenti: MONO, gruppo: SBI, canale: SERIF }
-const perCat = (id, t) => conv(String(t), FONT_CAT[id] || BOLD)
+const FRASI = [
+  '« Ogni guerra comincia con un contratto. »',
+  '« Chi ha paura della guerra la combatte già. »',
+  '« Il sangue versato non si dimentica. »',
+  '« Un contratto si firma una volta sola. »',
+  '« La motosega non chiede permesso. »',
+  '« Dopo ogni battaglia, il silenzio. »',
+]
+const frase = () => FRASI[Math.floor(Math.random() * FRASI.length)]
 
 function intestazione(icona, titolo, id) {
   return [
@@ -42,18 +46,23 @@ function intestazione(icona, titolo, id) {
   ].join('\n')
 }
 
-// riquadro di una categoria: titolo gotico + righe
 function riquadro(icona, titolo, righe, id) {
   return [`╭─⟦ ${icona} ${perCat(id, String(titolo).toUpperCase())} ⟧`, ...righe.map(r => `│ ${r}`), '╰──────────────'].join('\n')
 }
 
+const box = (icona, titolo, righe = [], id) =>
+  [intestazione(icona, titolo, id), '', ...righe, '', config.stile.firma].join('\n')
+
+const avviso = (righe, icona = '🩸', titolo = 'attenzione') =>
+  riquadro(icona, titolo, [].concat(righe).flatMap(r => String(r).split('\n')))
+
+const usoStile = (t) => (/^Uso:/.test(String(t)) ? avviso(String(t).replace(/^Uso:\s*/, ''), '📜', 'uso') : t)
+
 module.exports = {
-  sangue,
-  perCat,
-  riquadro,
+  sangue, perCat, riquadro, box, avviso, usoStile, frase,
   grassetto: t => conv(String(t), BOLD),
   mono: t => conv(String(t), MONO),
-  serif,
+  serif: t => conv(String(t), SERIF),
   maiuscoletto,
   intestazione,
 }

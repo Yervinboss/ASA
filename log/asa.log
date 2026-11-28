@@ -1,0 +1,58 @@
+[2026-11-28T18:01:49.288Z] ERRORE Errore non gestito -> EOFwwwww is not defined
+ReferenceError: EOFwwwww is not defined
+    at Object.<anonymous> (/data/data/com.termux/files/home/asa-bot/asa.js:350:1)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Module._extensions..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+[2026-11-28T18:09:15.847Z] ERRORE Errore non gestito -> EOFwwwww is not defined
+ReferenceError: EOFwwwww is not defined
+    at Object.<anonymous> (/data/data/com.termux/files/home/asa-bot/asa.js:350:1)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Module._extensions..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+[2026-11-28T18:09:20.163Z] ERRORE Errore non gestito -> EOFwwwww is not defined
+ReferenceError: EOFwwwww is not defined
+    at Object.<anonymous> (/data/data/com.termux/files/home/asa-bot/asa.js:350:1)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Module._extensions..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+[2026-11-28T18:10:03.772Z] ERRORE Errore non gestito -> cat is not defined
+ReferenceError: cat is not defined
+    at Object.<anonymous> (/data/data/com.termux/files/home/asa-bot/asa.js:351:1)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Module._extensions..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+[2026-11-28T18:10:30.327Z] ERRORE Errore non gestito -> cat is not defined
+ReferenceError: cat is not defined
+    at Object.<anonymous> (/data/data/com.termux/files/home/asa-bot/asa.js:351:1)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Module._extensions..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+[2026-11-28T18:10:53.649Z] CONN Mi collego a WhatsApp...
+[2026-11-28T18:10:54.845Z] OK Asa online
+[2026-11-28T18:10:54.849Z] INFO Ricarica automatica attiva su /plugins
+[2026-11-28T18:12:56.955Z] AVVISO Spegnimento in corso (Ctrl+C)...
+[2026-11-28T18:13:12.755Z] CONN Mi collego a WhatsApp...
+[2026-11-28T18:13:13.998Z] OK Asa online
+[2026-11-28T18:13:14.002Z] INFO Ricarica automatica attiva su /plugins
+[2026-11-28T18:28:50.661Z] AVVISO Spegnimento in corso (Ctrl+C)...

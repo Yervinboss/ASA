@@ -1,6 +1,6 @@
 const db = require('../db')
 const config = require('../config')
-const { serif } = require('../stile')
+const { sangue } = require('../stile')
 const { numeroDi, menzione, bersagli, gruppiCache, coincide } = require('../lib')
 
 const base = { categoria: 'gruppo', gruppo: true }
@@ -33,7 +33,7 @@ module.exports = [
     admin: true,
     cmd: ['tutti', 'tagall', 'everyone'],
     run: async (ctx) => {
-      const testo = `📢 *${serif('ATTENZIONE')}*\n${ctx.testo || 'Chiamata generale!'}`
+      const testo = `📢 *${sangue('ATTENZIONE')}*\n${ctx.testo || 'Chiamata generale!'}`
       try {
         await ctx.invia({ text: testo + '\n\n@all', mentionAll: true })
       } catch {
@@ -51,7 +51,7 @@ module.exports = [
     run: async (ctx) => {
       const { admins } = await ctx.infoGruppo()
       const ids = admins.map(idDi)
-      await ctx.invia({ text: ['🛡️ *' + serif('ADMIN DEL GRUPPO') + '*', '', ...ids.map(j => '➤ ' + menzione(j))].join('\n'), mentions: ids })
+      await ctx.invia({ text: ['🛡️ *' + sangue('ADMIN DEL GRUPPO') + '*', '', ...ids.map(j => '➤ ' + menzione(j))].join('\n'), mentions: ids })
     },
   },
   {
@@ -62,7 +62,7 @@ module.exports = [
     run: async (ctx) => {
       const { meta, admins } = await ctx.infoGruppo(true)
       const testo = [
-        `👥 *${serif(meta.subject || 'Gruppo')}*`,
+        `👥 *${sangue(meta.subject || 'Gruppo')}*`,
         '',
         `✧ *Membri* : ${meta.participants.length}`,
         `✧ *Admin* : ${admins.length}`,
@@ -85,7 +85,7 @@ module.exports = [
     cmd: ['link', 'linkgruppo'],
     run: async (ctx) => {
       const url = 'https://chat.whatsapp.com/' + await ctx.sock.groupInviteCode(ctx.jid)
-      await ctx.nativo(`🔗 *${serif('LINK DEL GRUPPO')}*\n${url}`, [{ text: '🌐 Apri', url }, { text: '📋 Copia', copy: url }])
+      await ctx.nativo(`🔗 *${sangue('LINK DEL GRUPPO')}*\n${url}`, [{ text: '🌐 Apri', url }, { text: '📋 Copia', copy: url }])
     },
   },
   {

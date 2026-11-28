@@ -1,0 +1,13 @@
+{
+  "bloccati": {},
+  "manutenzione": false,
+  "gruppi": {
+    "120363411524688665@g.us": {
+      "disattivati": [],
+      "soloAdmin": false
+    }
+  },
+  "comandi": {
+    "web": 2
+  }
+}
