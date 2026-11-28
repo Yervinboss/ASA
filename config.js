@@ -4,7 +4,7 @@ module.exports = {
   sessione: 'sessione',
   // numeri o LID dei proprietari (ne puoi mettere quanti vuoi)
   owner: ['12786855841877@lid'],
-  canale: { link: 'https://whatsapp.com/channel/0029Vb9Tp7oIiRorOxxJnj1q', jid: '', nome: 'Asa' },
+  canale: { link: 'https://whatsapp.com/channel/0029Vb9Tp7oIiRorOxxJnj1q', jid: '120363430057616481@newsletter', nome: 'Asa' },
 
   // categorie del menu: l'id deve combaciare con "categoria" nei plugin
   categorie: [
@@ -21,6 +21,7 @@ module.exports = {
     // modo usato in auto quando il dispositivo NON è Android
     modoAltri: 'testo',
     immagine: 'immagini/menu.jpg',
+    immagineSeparata: true,   // true = prima manda la foto, poi il menu con i bottoni
     sottotitolo: 'war devil',
     citazione: '« Ogni guerra comincia con un contratto. »',
   },

@@ -1,4 +1,5 @@
 const { bersagli, menzione, numeroDi } = require('../lib')
+const rpg = require('../rpg')
 
 const tira = (n) => 1 + Math.floor(Math.random() * n)
 const base = { categoria: 'giochi' }
@@ -60,8 +61,9 @@ module.exports = [
         if (dif.hp === 0) break
       }
       const esito = a.hp === b.hp ? '🤝 Pareggio, nessun vincitore.' : `🏆 Vince ${menzione(a.hp > b.hp ? a.id : b.id)}!`
+      if (a.hp !== b.hp) rpg.vittoria(a.hp > b.hp ? a.id : b.id)
       await invia({
-        text: ['⚔️ *DUELLO*', '', ...log, '', `❤️ ${menzione(a.id)}: ${a.hp} HP`, `❤️ ${menzione(b.id)}: ${b.hp} HP`, '', esito].join('\n'),
+        text: ['⚔️ *DUELLO*', '', ...log, '', `❤️ ${menzione(a.id)}: ${a.hp} HP`, `❤️ ${menzione(b.id)}: ${b.hp} HP`, '', esito + (a.hp !== b.hp ? ' (+50 🪙)' : '')].join('\n'),
         mentions: [a.id, b.id],
       })
     },

@@ -8,7 +8,7 @@ const { applicaCanale, caricaPlugin, creaCache, gruppiCache, tempoDi } = require
 const { gestisci } = require('./handler')
 
 const plugins = new Map()
-const messaggi = creaCache(10 * 60 * 1000)   // serve a WhatsApp per rinviare/decifrare i messaggi
+const messaggi = require('./lib').messaggiCache   // serve a WhatsApp per rinviare/decifrare i messaggi
 const EVENTI = ['group-participants.update', 'groups.update', 'call']
 
 let generazione = 0   // ogni connessione ha un numero: gli eventi di quelle vecchie vengono ignorati

@@ -1,5 +1,5 @@
 const config = require('../config')
-const { serif, maiuscoletto } = require('../stile')
+const { maiuscoletto, sangue, intestazione } = require('../stile')
 
 module.exports = {
   nome: 'canale',
@@ -8,13 +8,11 @@ module.exports = {
   cmd: ['canale', 'channel'],
   run: async ({ nativo }) => {
     const testo = [
-      '╭━━━━━━━━━━━━━━━━━━╮',
-      `   📢 *${serif('CANALE UFFICIALE')}*`,
-      '╰━━━━━━━━━━━━━━━━━━╯',
+      intestazione('📢', 'canale ufficiale', 'canale'),
       '',
       `_${maiuscoletto('novità, aggiornamenti e comandi nuovi')}_ 🩸`,
       '',
-      '──➤ ⚔️ *Segui il canale*',
+      `──➤ ⛓️ *${sangue('SEGUI IL CANALE')}*`,
       config.canale.link,
       '',
       config.stile.firma,

@@ -101,6 +101,13 @@ async function gestisci(sock, m, plugins) {
     }
   }
 
+  if (base.gruppo) {
+    for (const p of new Set(plugins.values())) {
+      if (!p.messaggio) continue
+      try { if (await p.messaggio({ ...base, testo }) === true) return } catch (e) { console.log('Errore nel controllo', p.nome, '->', e.message) }
+    }
+  }
+
   if (!testo.startsWith(config.prefisso)) return
   const trovato = testo.slice(config.prefisso.length).match(/^\s*(\S+)([\s\S]*)$/)
   if (!trovato) return
@@ -134,6 +141,7 @@ async function gestisci(sock, m, plugins) {
   try {
     await plugin.run(ctx)
     if (config.bot.reazioni) ctx.reagisci('✅')
+    if (!plugin.nascosto) require('./rpg').guadagna(ctx).catch(() => {})
   } catch (e) {
     console.log('Errore nel comando', comando, '->', e)
     if (config.bot.reazioni) ctx.reagisci('❌')

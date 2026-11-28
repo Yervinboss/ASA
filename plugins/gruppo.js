@@ -141,7 +141,7 @@ module.exports = [
     uso: '@utente',
     admin: true,
     botAdmin: true,
-    cmd: ['promuovi', 'promote'],
+    cmd: ['promuovi', 'promote', 'p'],
     run: moderazione('promote', '⬆️ Ora è admin:'),
   },
   {
@@ -151,7 +151,7 @@ module.exports = [
     uso: '@utente',
     admin: true,
     botAdmin: true,
-    cmd: ['retrocedi', 'demote'],
+    cmd: ['retrocedi', 'demote', 'r'],
     run: moderazione('demote', '⬇️ Non è più admin:'),
   },
   {
@@ -182,7 +182,9 @@ module.exports = [
         const testo = dati.action === 'add'
           ? `⚔️ Benvenuto ${tag} in *${nome}*!\n_« Ogni guerra comincia con un contratto. »_ 🕯️`
           : `🕯️ ${tag} ha lasciato il campo di battaglia.`
-        await sock.sendMessage(dati.id, { text: testo, mentions: lista })
+        const carta = await require('../carte').benvenuto(sock, lista[0], nome, dati.action).catch(() => null)
+        if (carta) await sock.sendMessage(dati.id, { image: carta, caption: testo, mentions: lista })
+        else await sock.sendMessage(dati.id, { text: testo, mentions: lista })
       },
     },
   },

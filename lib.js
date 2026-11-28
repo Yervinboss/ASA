@@ -120,6 +120,7 @@ function creaCache(ttl) {
 }
 
 const gruppiCache = creaCache(60 * 1000)
+const messaggiCache = creaCache(30 * 60 * 1000)
 
 // un partecipante del gruppo corrisponde a questo numero? (controlla id, lid e numero)
 function coincide(p, numero) {
@@ -128,7 +129,7 @@ function coincide(p, numero) {
 
 // ───────── canale: ogni messaggio risulta inoltrato dal canale ─────────
 
-const SENZA_CANALE = ['react', 'delete', 'edit', 'pin', 'forward', 'pollUpdate', 'groupStatus']
+const SENZA_CANALE = ['image', 'react', 'delete', 'edit', 'pin', 'forward', 'pollUpdate', 'groupStatus']
 
 function applicaCanale(sock) {
   const c = config.canale
@@ -180,6 +181,6 @@ function caricaPlugin(plugins) {
 
 module.exports = {
   leggiTesto, contextInfo, citato, numeroDi, menzione, tempoDi, eOwner, bersagli,
-  dispositivo, durata, megabyte, creaCache, gruppiCache, coincide,
+  dispositivo, durata, megabyte, creaCache, gruppiCache, messaggiCache, coincide,
   applicaCanale, caricaPlugin,
 }

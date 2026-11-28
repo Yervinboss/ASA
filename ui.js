@@ -1,7 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const config = require('./config')
-const { serif, maiuscoletto } = require('./stile')
+const { serif, maiuscoletto, grassetto, intestazione, riquadro } = require('./stile')
 const { durata, numeroDi } = require('./lib')
 
 const T = '`'.repeat(3)
@@ -34,29 +34,28 @@ function schermata(ctx, aiuto) {
   const num = numeroDi(chi)
   const nome = m.pushName || 'Guerriero'
   const totale = visibili(plugins).length
-  const righe = config.categorie.map((c, i) => {
-    const n = comandiDi(plugins, c.id).length
-    return `${NUM[i] || (i + 1) + '.'} ${c.icona} *${serif(c.titolo.toUpperCase())}*  _${n || 'presto'}_`
+  const blocchi = config.categorie.map(c => {
+    const lista = comandiDi(plugins, c.id)
+    const righe = lista.length ? lista.map(x => `🩸 ${pre()}${x.cmd[0]}`) : [`🩸 ${maiuscoletto('in arrivo')}`]
+    return riquadro(c.icona, c.titolo, righe, c.id)
   })
-  const suggerimento = aiuto === 'bottone' ? 'tocca il pulsante qui sotto' : 'rispondi a questo messaggio con il numero'
+  const suggerimento = aiuto === 'bottone'
+    ? 'tocca il pulsante qui sotto per le categorie'
+    : `scrivi ${pre()}menu <categoria> per i dettagli`
   return [
-    '╭━━━━━━━━━━━━━━━━━━╮',
-    `   ⚔️ *${serif(config.nome.toUpperCase())}* · ${maiuscoletto(config.menu.sottotitolo)} 🩸`,
-    '╰━━━━━━━━━━━━━━━━━━╯',
+    intestazione('⚔️', config.nome + ' · ' + config.menu.sottotitolo),
     '',
-    `Saluti, @${num}! ⚔️`,
-    `Benvenuto nel campo di battaglia di *${serif(config.nome.toUpperCase())}*.`,
-    '',
+    `Saluti, @${num}! 🪚`,
     `_${config.menu.citazione}_ 🕯️`,
     '',
-    `──➤ ⚔️ ${T}CONTRATTISTA${T}`,
+    `──➤ ⛓️ *${grassetto('CONTRATTISTA')}*`,
     `✧ *Nome* : ${nome}`,
     `✧ *Tag* : @${num}`,
     `✧ *Prefisso* : ${pre()}`,
     `✧ *Comandi* : ${totale}`,
     `✧ *Attiva da* : ${durata(Date.now() - avvio)}`,
     '',
-    ...righe,
+    blocchi.join('\n\n'),
     '',
     `_${maiuscoletto(suggerimento)}_`,
     config.stile.firma,
@@ -66,13 +65,13 @@ function schermata(ctx, aiuto) {
 function righeCategoria(cat, plugins) {
   const lista = comandiDi(plugins, cat.id)
   const righe = lista.length
-    ? lista.map(x => `┃ ➤ ${pre()}${x.cmd[0]}${x.uso ? ' ' + x.uso : ''}${x.desc ? ' · ' + x.desc : ''}`)
-    : ['┃ ' + maiuscoletto('in arrivo')]
-  return [`┏━━ ${cat.icona} *${serif(cat.titolo.toUpperCase())}*`, ...righe, '┗━━━━━━━━━━']
+    ? lista.map(x => `🩸 ${pre()}${x.cmd[0]}${x.uso ? ' ' + x.uso : ''}${x.desc ? ' · ' + x.desc : ''}`)
+    : ['🩸 ' + maiuscoletto('in arrivo')]
+  return riquadro(cat.icona, cat.titolo, righe, cat.id).split('\n')
 }
 
 function testoCategoria(cat, plugins) {
-  return [...righeCategoria(cat, plugins), '', `${pre()}menu ${maiuscoletto('per tornare indietro')}`].join('\n')
+  return [intestazione(cat.icona, cat.titolo, cat.id), '', ...righeCategoria(cat, plugins), '', `${pre()}menu ${maiuscoletto('per tornare indietro')}`, config.stile.firma].join('\n')
 }
 
 // ───────── sezioni per liste e bottoni ─────────
@@ -135,20 +134,28 @@ async function inviaMenu(ctx, forzato) {
   const modo = scegliModo(ctx, forzato)
   const img = immagine()
   const sezioni = sezioniCategorie(plugins)
-  const media = (t) => (img ? { image: { url: img }, caption: t } : { text: t })
+  // immagine separata: prima la foto da sola, poi il menu con i bottoni
+  const separata = !!img && config.menu.immagineSeparata !== false
+  let fotoInviata = false
+  const prima = async () => {
+    if (!separata || fotoInviata) return
+    await sock.sendMessage(jid, { image: { url: img }, caption: config.stile.firma }, citata)
+    fotoInviata = true
+  }
+  const media = (t) => (img && !separata && !fotoInviata ? { image: { url: img }, caption: t } : { text: t })
   const conBottone = schermata(ctx, 'bottone')
   const conNumero = schermata(ctx, 'numero')
+  const citata = { quoted: m }
   const rapidi = [
     ...(config.canale.link ? [{ text: '📢 Canale', url: config.canale.link }] : []),
     ...(plugins.has('ping') ? [{ text: '🏓 Ping', id: pre() + 'ping' }] : []),
   ]
-  const citata = { quoted: m }
 
   const metodi = {
-    nativeflow: () => sock.sendMessage(jid, {
+    nativeflow: async () => { await prima(); return sock.sendMessage(jid, {
       ...media(conBottone), mentions: [chi], footer: config.stile.firma,
       nativeFlow: [{ text: '📜 Categorie', sections: sezioni }, ...rapidi],
-    }, citata),
+    }, citata) },
 
     lista: () => {
       if (ctx.gruppo) throw new Error('la lista funziona solo in chat privata')
@@ -158,10 +165,10 @@ async function inviaMenu(ctx, forzato) {
       }, citata)
     },
 
-    bottoni: () => sock.sendMessage(jid, {
+    bottoni: async () => { await prima(); return sock.sendMessage(jid, {
       ...media(conBottone), mentions: [chi], footer: config.stile.firma,
       buttons: [{ text: '📜 Categorie', sections: sezioni }, ...(plugins.has('ping') ? [{ text: '🏓 Ping', id: pre() + 'ping' }] : [])],
-    }, citata),
+    }, citata) },
 
     carousel: () => sock.sendMessage(jid, {
       text: conBottone, mentions: [chi], footer: config.stile.firma,
@@ -173,7 +180,8 @@ async function inviaMenu(ctx, forzato) {
       })),
     }, citata),
 
-    testo: () => sock.sendMessage(jid, { ...media(conNumero), mentions: [chi] }, citata),
+    // iPhone: prima la foto, poi il menu in testo (così il testo porta il "Visualizza canale" in fondo)
+    testo: async () => { await prima(); return sock.sendMessage(jid, { ...media(conNumero), mentions: [chi] }, citata) },
   }
 
   const tentativi = [[modo, metodi[modo]]]
