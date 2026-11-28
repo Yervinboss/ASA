@@ -14,7 +14,7 @@ const visibili = (plugins) => [...new Set(plugins.values())].filter(x => x.categ
 const comandiDi = (plugins, id) => visibili(plugins).filter(x => x.categoria === id)
 const percorsoImmagine = () => path.resolve(__dirname, config.menu.immagine)
 const immagine = () => (fs.existsSync(percorsoImmagine()) ? percorsoImmagine() : null)
-const percorsoCategoria = (id) => path.resolve(__dirname, 'immagini', 'categorie', id + '.jpg') // PATCH10
+const percorsoCategoria = (id) => path.resolve(__dirname, 'immagini', 'categorie', id + '.jpg')
 const immagineCategoria = (id) => (fs.existsSync(percorsoCategoria(id)) ? percorsoCategoria(id) : null)
 
 function trovaCategoria(t) {
@@ -158,7 +158,7 @@ async function inviaMenu(ctx, forzato) {
     }, citata) },
 
     lista: async () => {
-      await prima() // PATCH9
+      await prima()
       return sock.sendMessage(jid, { senzaCanale: true,
         text: conBottone, mentions: [chi], footer: config.stile.firma,
         title: `⚔️ ${config.nome}`, buttonText: '📜 Categorie', sections: perLista(sezioni),
@@ -201,7 +201,7 @@ async function inviaMenu(ctx, forzato) {
   return inviato
 }
 
-async function inviaCategoria(ctx, cat) { // PATCH11
+async function inviaCategoria(ctx, cat) {
   const { sock, jid, m, plugins } = ctx
   const testo = testoCategoria(cat, plugins)
   const citata = { quoted: m }
