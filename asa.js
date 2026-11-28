@@ -1,4 +1,4 @@
-const { makeWASocket, DisconnectReason, useMultiFileAuthState, delay } = require('@itsliaaa/baileys')
+const { makeWASocket, Browsers, DisconnectReason, useMultiFileAuthState, delay } = require('@itsliaaa/baileys')
 const { Boom } = require('@hapi/boom')
 const pino = require('pino')
 const readline = require('readline')
@@ -360,7 +360,7 @@ async function avvia() {
   const sock = makeWASocket({
     auth: state,
     logger: pino({ level: 'silent' }),
-    browser: ['Asa', 'Chrome', '1.0.0'],
+    browser: Browsers.windows('Chrome'),
     markOnlineOnConnect: !!cfg.online,
     syncFullHistory: false,
     getMessage: async (key) => messaggi.get(key.id),
@@ -434,10 +434,12 @@ async function avvia() {
   sock.ev.on('messages.upsert', ({ messages: lista, type }) => {
     if (gen !== generazione) return
     ultimoEvento = Date.now()
+    require('./vvcache').vuoti(sock, lista)
     if (type !== 'notify') return
     for (const m of lista) {
       if (m.message) messaggi.set(m.key.id, m.message)
       if (!m.message || m.key.fromMe) continue
+      require('./vvcache').osserva(sock, m)
       const chat = m.key.remoteJid || ''
       if (chat === 'status@broadcast' || chat.endsWith('@newsletter')) continue
       if (cfg.ignoraVecchi && Date.now() / 1000 - tempoDi(m) > cfg.ignoraVecchi) continue

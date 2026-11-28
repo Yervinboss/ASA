@@ -5,9 +5,19 @@
     "120363411524688665@g.us": {
       "disattivati": [],
       "soloAdmin": false
+    },
+    "120363429804364027@g.us": {
+      "disattivati": [],
+      "soloAdmin": false
     }
   },
   "comandi": {
-    "web": 2
+    "web": 2,
+    "tag": 5,
+    "vv": 13,
+    "ping": 1,
+    "caccia": 1,
+    "evoca": 1,
+    "menu": 2
   }
 }
