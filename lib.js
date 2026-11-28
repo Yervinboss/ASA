@@ -5,17 +5,16 @@ const config = require('./config')
 
 // ───────── lettura dei messaggi ─────────
 
-function contenuto(m) {
-  return normalizeMessageContent(m.message) || {}
-}
+const contenuto = (m) => normalizeMessageContent(m.message) || {}
 
+// il testo di un messaggio; se è la pressione di un bottone o di una riga di lista, restituisce l'id (es. ".menu giochi")
 function leggiTesto(m) {
   const x = contenuto(m)
   const flow = x.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson
   if (flow) {
     try {
       const j = JSON.parse(flow)
-      return String(j.id || j.selectedRowId || j.selected_id || '')
+      return String(j.id || j.selectedRowId || j.selected_id || j.selectedId || '')
     } catch { return '' }
   }
   return x.conversation
@@ -83,10 +82,13 @@ function bersagli(m, args = []) {
 
 // ───────── utilità ─────────
 
+// da che dispositivo arriva il messaggio? Lo si capisce dalla forma dell'id (è un'ipotesi, non una certezza:
+// se sbaglia, chi scrive può scegliere il formato a mano con .modo)
 function dispositivo(id = '') {
   if (/^(3A|2A).{18}$/.test(id)) return 'ios'
   if (/^3E.{20}$/.test(id)) return 'web'
   if (/^(.{21}|.{32})$/.test(id)) return 'android'
+  if (/^(3F|.{18}$)/.test(id)) return 'desktop'
   return 'altro'
 }
 
@@ -101,6 +103,15 @@ function durata(ms) {
 }
 
 const megabyte = (n) => (n / 1048576).toFixed(1) + ' MB'
+const pausa = (ms) => new Promise(r => setTimeout(r, ms))
+
+// accorcia un testo (WhatsApp rifiuta titoli di bottoni e righe troppo lunghi)
+const tronca = (t, max) => {
+  const s = String(t ?? '')
+  return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s
+}
+
+const log = (...a) => console.log(new Date().toLocaleTimeString('it-IT'), ...a)
 
 function creaCache(ttl) {
   const mappa = new Map()
@@ -123,9 +134,7 @@ const gruppiCache = creaCache(60 * 1000)
 const messaggiCache = creaCache(30 * 60 * 1000)
 
 // un partecipante del gruppo corrisponde a questo numero? (controlla id, lid e numero)
-function coincide(p, numero) {
-  return [p.id, p.lid, p.phoneNumber, p.jid].some(x => x && numeroDi(x) === numero)
-}
+const coincide = (p, numero) => [p.id, p.lid, p.phoneNumber, p.jid].some(x => x && numeroDi(x) === numero)
 
 // ───────── canale: ogni messaggio risulta inoltrato dal canale ─────────
 
@@ -136,6 +145,10 @@ function applicaCanale(sock) {
   if (!c || !c.jid) return
   const originale = sock.sendMessage.bind(sock)
   sock.sendMessage = (jid, content, opts) => {
+    if (content && typeof content === 'object' && content.senzaCanale) {
+      const { senzaCanale, ...pulito } = content
+      return originale(jid, pulito, opts)
+    }
     if (content && typeof content === 'object' && !jid.endsWith('@newsletter') && !SENZA_CANALE.some(k => k in content)) {
       content = {
         ...content,
@@ -143,11 +156,7 @@ function applicaCanale(sock) {
           ...(content.contextInfo || {}),
           forwardingScore: 1,
           isForwarded: true,
-          forwardedNewsletterMessageInfo: {
-            newsletterJid: c.jid,
-            newsletterName: c.nome,
-            serverMessageId: c.msgId || 100,
-          },
+          forwardedNewsletterMessageInfo: { newsletterJid: c.jid, newsletterName: c.nome, serverMessageId: c.msgId || 100 },
         },
       }
     }
@@ -168,19 +177,19 @@ function caricaPlugin(plugins) {
         if (!Array.isArray(p.cmd) || typeof p.run !== 'function') throw new Error('manca cmd[] oppure run()')
         p.nome = p.nome || p.cmd[0]
         for (const c of p.cmd) {
-          if (plugins.has(c.toLowerCase())) console.log('Comando duplicato:', c, '(' + f + ')')
+          if (plugins.has(c.toLowerCase())) log('Comando duplicato:', c, '(' + f + ')')
           plugins.set(c.toLowerCase(), p)
         }
       }
     } catch (e) {
-      console.log('Errore nel plugin', f, '->', e.message)
+      log('Errore nel plugin', f, '->', e.message)
     }
   }
-  console.log('Comandi caricati:', plugins.size)
+  log('Comandi caricati:', plugins.size)
 }
 
 module.exports = {
   leggiTesto, contextInfo, citato, numeroDi, menzione, tempoDi, eOwner, bersagli,
-  dispositivo, durata, megabyte, creaCache, gruppiCache, messaggiCache, coincide,
+  dispositivo, durata, megabyte, pausa, tronca, log, creaCache, gruppiCache, messaggiCache, coincide,
   applicaCanale, caricaPlugin,
 }

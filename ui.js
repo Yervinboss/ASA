@@ -14,6 +14,8 @@ const visibili = (plugins) => [...new Set(plugins.values())].filter(x => x.categ
 const comandiDi = (plugins, id) => visibili(plugins).filter(x => x.categoria === id)
 const percorsoImmagine = () => path.resolve(__dirname, config.menu.immagine)
 const immagine = () => (fs.existsSync(percorsoImmagine()) ? percorsoImmagine() : null)
+const percorsoCategoria = (id) => path.resolve(__dirname, 'immagini', 'categorie', id + '.jpg') // PATCH10
+const immagineCategoria = (id) => (fs.existsSync(percorsoCategoria(id)) ? percorsoCategoria(id) : null)
 
 function trovaCategoria(t) {
   const x = String(t || '').toLowerCase().trim()
@@ -46,7 +48,6 @@ function schermata(ctx, aiuto) {
     intestazione('⚔️', config.nome + ' · ' + config.menu.sottotitolo),
     '',
     `Saluti, @${num}! 🪚`,
-    `_${config.menu.citazione}_ 🕯️`,
     '',
     `──➤ ⛓️ *${grassetto('CONTRATTISTA')}*`,
     `✧ *Nome* : ${nome}`,
@@ -55,8 +56,7 @@ function schermata(ctx, aiuto) {
     `✧ *Comandi* : ${totale}`,
     `✧ *Attiva da* : ${durata(Date.now() - avvio)}`,
     '',
-    blocchi.join('\n\n'),
-    '',
+    ...(aiuto === 'bottone' ? [] : [blocchi.join('\n\n'), '']),
     `_${maiuscoletto(suggerimento)}_`,
     config.stile.firma,
   ].join('\n')
@@ -139,7 +139,7 @@ async function inviaMenu(ctx, forzato) {
   let fotoInviata = false
   const prima = async () => {
     if (!separata || fotoInviata) return
-    await sock.sendMessage(jid, { image: { url: img }, caption: config.stile.firma }, citata)
+    await sock.sendMessage(jid, { senzaCanale: true, image: { url: img }, caption: config.stile.firma }, citata)
     fotoInviata = true
   }
   const media = (t) => (img && !separata && !fotoInviata ? { image: { url: img }, caption: t } : { text: t })
@@ -152,25 +152,25 @@ async function inviaMenu(ctx, forzato) {
   ]
 
   const metodi = {
-    nativeflow: async () => { await prima(); return sock.sendMessage(jid, {
+    nativeflow: async () => { await prima(); return sock.sendMessage(jid, { senzaCanale: true,
       ...media(conBottone), mentions: [chi], footer: config.stile.firma,
       nativeFlow: [{ text: '📜 Categorie', sections: sezioni }, ...rapidi],
     }, citata) },
 
-    lista: () => {
-      if (ctx.gruppo) throw new Error('la lista funziona solo in chat privata')
-      return sock.sendMessage(jid, {
+    lista: async () => {
+      await prima() // PATCH9
+      return sock.sendMessage(jid, { senzaCanale: true,
         text: conBottone, mentions: [chi], footer: config.stile.firma,
         title: `⚔️ ${config.nome}`, buttonText: '📜 Categorie', sections: perLista(sezioni),
       }, citata)
     },
 
-    bottoni: async () => { await prima(); return sock.sendMessage(jid, {
+    bottoni: async () => { await prima(); return sock.sendMessage(jid, { senzaCanale: true,
       ...media(conBottone), mentions: [chi], footer: config.stile.firma,
       buttons: [{ text: '📜 Categorie', sections: sezioni }, ...(plugins.has('ping') ? [{ text: '🏓 Ping', id: pre() + 'ping' }] : [])],
     }, citata) },
 
-    carousel: () => sock.sendMessage(jid, {
+    carousel: () => sock.sendMessage(jid, { senzaCanale: true,
       text: conBottone, mentions: [chi], footer: config.stile.firma,
       cards: config.categorie.slice(0, 10).map(c => ({
         ...(img ? { image: { url: img } } : {}),
@@ -181,12 +181,12 @@ async function inviaMenu(ctx, forzato) {
     }, citata),
 
     // iPhone: prima la foto, poi il menu in testo (così il testo porta il "Visualizza canale" in fondo)
-    testo: async () => { await prima(); return sock.sendMessage(jid, { ...media(conNumero), mentions: [chi] }, citata) },
+    testo: async () => { await prima(); return sock.sendMessage(jid, { senzaCanale: true, ...media(conNumero), mentions: [chi] }, citata) },
   }
 
   const tentativi = [[modo, metodi[modo]]]
   if (modo !== 'testo') tentativi.push(['testo', metodi.testo])
-  tentativi.push(['solo testo', () => sock.sendMessage(jid, { text: conNumero, mentions: [chi] }, citata)])
+  tentativi.push(['solo testo', () => sock.sendMessage(jid, { senzaCanale: true, text: conNumero, mentions: [chi] }, citata)])
 
   const inviato = await provaInvio(tentativi)
   if (inviato?.key?.id) {
@@ -201,29 +201,22 @@ async function inviaMenu(ctx, forzato) {
   return inviato
 }
 
-async function inviaCategoria(ctx, cat) {
+async function inviaCategoria(ctx, cat) { // PATCH11
   const { sock, jid, m, plugins } = ctx
-  const lista = comandiDi(plugins, cat.id)
-  const modo = scegliModo(ctx)
   const testo = testoCategoria(cat, plugins)
   const citata = { quoted: m }
+  const imgCat = immagineCategoria(cat.id)
   const tentativi = []
-
-  if (modo === 'lista' && !ctx.gruppo && lista.length) {
-    tentativi.push(['lista', () => sock.sendMessage(jid, {
-      text: testo, footer: config.stile.firma, title: `${cat.icona} ${cat.titolo}`,
-      buttonText: '📋 Comandi', sections: perLista(sezioniComandi(cat, lista)),
-    }, citata)])
-  } else if (modo !== 'testo') {
-    tentativi.push(['nativeflow', () => sock.sendMessage(jid, {
-      text: testo, footer: config.stile.firma,
-      nativeFlow: [
-        ...(lista.length ? [{ text: '📋 Comandi', sections: sezioniComandi(cat, lista) }] : []),
-        { text: '⬅️ Menu', id: pre() + 'menu' },
-      ],
-    }, citata)])
+  // foto e elenco in un solo messaggio; se la didascalia è troppo lunga, due messaggi
+  if (imgCat && testo.length <= 1000) {
+    tentativi.push(['foto con elenco', () => sock.sendMessage(jid, { senzaCanale: true, image: { url: imgCat }, caption: testo }, citata)])
+  } else if (imgCat) {
+    tentativi.push(['foto e poi elenco', async () => {
+      await sock.sendMessage(jid, { senzaCanale: true, image: { url: imgCat }, caption: cat.icona + ' ' + cat.titolo }, citata)
+      return sock.sendMessage(jid, { senzaCanale: true, text: testo }, citata)
+    }])
   }
-  tentativi.push(['testo', () => sock.sendMessage(jid, { text: testo }, citata)])
+  tentativi.push(['testo', () => sock.sendMessage(jid, { senzaCanale: true, text: testo }, citata)])
   return provaInvio(tentativi)
 }
 
@@ -244,6 +237,6 @@ async function inviaTutti(ctx) {
 }
 
 module.exports = {
-  MODI, percorsoImmagine, trovaCategoria, scegliModo, comandiDi,
+  MODI, percorsoImmagine, percorsoCategoria, trovaCategoria, scegliModo, comandiDi,
   inviaMenu, inviaCategoria, inviaTutti,
 }

@@ -15,15 +15,30 @@ module.exports = {
     { id: 'canale', icona: '📢', titolo: 'Canale' },
   ],
 
+  ui: {
+    // Come vengono mostrati bottoni, liste e card su ogni dispositivo.
+    //   nativeflow = bottoni + lista a tendina (Android)
+    //   template   = bottoni "classici", max 3 (iPhone e WhatsApp Web/Desktop)
+    //   bottoni    = bottoni vecchio stile
+    //   lista      = lista WhatsApp (solo chat privata)
+    //   carousel   = card scorrevoli
+    //   testo      = solo testo, si risponde con il numero (funziona ovunque)
+    // Se un invio fallisce si scende da solo al testo.
+    // Chi vuole cambiare formato può usare .modo (ognuno il suo).
+    formato: { android: 'nativeflow', ios: 'template', web: 'template', desktop: 'template', altro: 'testo' },
+    // dispositivi che ricevono tabelle e codice colorato ("rich response"); aggiungi 'ios' se sul tuo si vedono
+    richResponse: ['android'],
+  },
+
   menu: {
-    // auto | nativeflow | lista | bottoni | carousel | testo
-    modo: 'auto',
-    // modo usato in auto quando il dispositivo NON è Android
-    modoAltri: 'testo',
     immagine: 'immagini/menu.jpg',
     immagineSeparata: true,   // true = prima manda la foto, poi il menu con i bottoni
     sottotitolo: 'war devil',
+    modo: 'lista',
+    modoAltri: 'lista',
     citazione: '« Ogni guerra comincia con un contratto. »',
+    // categorie che diventano bottoni nel menu "template" (iPhone): al massimo 3
+    rapidiTemplate: ['giochi', 'strumenti', 'gruppo'],
   },
 
   bot: {
@@ -33,7 +48,6 @@ module.exports = {
     reazioni: true,       // ✅ / ❌ sul messaggio del comando
     scrivendo: true,      // mostra "sta scrivendo..."
     leggi: false,         // segna i messaggi come letti
-    soloAndroid: true,    // bottoni/rich response solo su Android (su iOS spesso non si vedono)
   },
 
   stile: {

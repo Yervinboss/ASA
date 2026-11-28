@@ -2,16 +2,27 @@
  "gruppi": {
   "120363429804364027@g.us": {
    "benvenuto": true
+  },
+  "120363411524688665@g.us": {
+   "antilink": "on"
   }
  },
  "utenti": {
   "12786855841877": {
-   "xp": 49,
-   "soldi": 0,
+   "xp": 223,
+   "soldi": 125,
    "vittorie": 0,
    "daily": 1795822972104,
    "serie": 1,
    "nome": "zeusV2"
+  },
+  "26496123052225": {
+   "xp": 154,
+   "soldi": 50,
+   "vittorie": 0,
+   "daily": 0,
+   "serie": 0,
+   "nome": "esdeekid"
   }
  }
 }
