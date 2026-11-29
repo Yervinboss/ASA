@@ -53,6 +53,3 @@ for (const b of blocchi) {
   fs.writeFileSync(path.join(cartella, nome + '.js'), intest + 'module.exports = ' + sali(testo) + '\n')
 }
 
-fs.mkdirSync('backup', { recursive: true })
-fs.renameSync(file, path.join('backup', path.basename(file)))
-console.log('Fatto: ' + blocchi.length + ' comandi in ' + cartella + '/ (originale in backup/' + path.basename(file) + ')')

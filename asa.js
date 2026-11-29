@@ -24,7 +24,6 @@ const cfg = {
   rifiutaChiamate: false,   // rifiuta in automatico le chiamate
   logFile: true,            // salva i log in ./log/asa.log
   ricaricaAuto: true,       // ricarica i plugin quando salvi un file
-  backupMinuti: 30,         // backup automatico di creds.json (0 = no)
   watchdogMinuti: 0,        // riconnette se non arriva nulla per X minuti (0 = no)
   concorrenza: 8,           // quanti comandi in parallelo al massimo
   codaMax: 200,             // oltre questa coda i messaggi vengono scartati
@@ -129,27 +128,13 @@ function banner() {
 
 // ───────────── SESSIONE: CONTROLLO E BACKUP ─────────────
 const fileCreds = () => path.join(config.sessione, 'creds.json')
-const fileBackup = () => path.join(config.sessione, 'creds.backup.json')
 
 function controllaSessione() {
   try {
     if (!fs.existsSync(fileCreds())) return
     JSON.parse(fs.readFileSync(fileCreds(), 'utf8'))
   } catch {
-    if (fs.existsSync(fileBackup())) {
-      fs.copyFileSync(fileBackup(), fileCreds())
-      log('avviso', 'creds.json danneggiato: ripristinato dal backup')
-    } else log('avviso', 'creds.json danneggiato e nessun backup disponibile')
-  }
 }
-
-function backupSessione() {
-  try {
-    if (!fs.existsSync(fileCreds())) return
-    const t = fs.readFileSync(fileCreds(), 'utf8')
-    JSON.parse(t)   // salvo il backup solo se il file è valido
-    fs.writeFileSync(fileBackup(), t)
-  } catch {}
 }
 
 // ───────────── ANTI-DOPPIONI, ANTI-FLOOD E CODA ─────────────
@@ -291,7 +276,6 @@ function avviaServizi() {
   serviziAvviati = true
   guardaPlugin()
   consoleComandi()
-  if (cfg.backupMinuti > 0) setInterval(backupSessione, cfg.backupMinuti * 60000).unref()
   setInterval(() => {   // pulizia memoria
     const ora = Date.now()
     for (const [k, s] of floodMappa) if (s.fino < ora && !s.v.length) floodMappa.delete(k)
@@ -404,7 +388,6 @@ async function avvia() {
     if (connection === 'connecting') log('conn', 'Mi collego a WhatsApp...')
     if (connection === 'open') {
       tentativi = 0
-      backupSessione()
       console.log('\n' + riquadro([
         config.nome + ' è online',
         'Numero: ' + (soloCifre(sock.user?.id) || '?'),
@@ -417,7 +400,6 @@ async function avvia() {
     if (connection === 'close') {
       const codice = new Boom(lastDisconnect?.error)?.output?.statusCode
       if (codice === DisconnectReason.loggedOut) {
-        try { fs.rmSync(fileBackup(), { force: true }) } catch {}
         log('errore', 'Sessione chiusa. Cancella la cartella ' + config.sessione + ' e riavvia.')
       } else if (codice === DisconnectReason.connectionReplaced) {
         log('avviso', 'Sessione aperta altrove: non mi riconnetto. Chiudi l\'altra istanza e riavvia.')
@@ -434,12 +416,10 @@ async function avvia() {
   sock.ev.on('messages.upsert', ({ messages: lista, type }) => {
     if (gen !== generazione) return
     ultimoEvento = Date.now()
-    require('./vvcache').vuoti(sock, lista)
     if (type !== 'notify') return
     for (const m of lista) {
       if (m.message) messaggi.set(m.key.id, m.message)
       if (!m.message || m.key.fromMe) continue
-      require('./vvcache').osserva(sock, m)
       const chat = m.key.remoteJid || ''
       if (chat === 'status@broadcast' || chat.endsWith('@newsletter')) continue
       if (cfg.ignoraVecchi && Date.now() / 1000 - tempoDi(m) > cfg.ignoraVecchi) continue
@@ -464,7 +444,6 @@ async function spegni(motivo = 'manuale') {
   chiusura = true
   generazione++
   log('avviso', 'Spegnimento in corso (' + motivo + ')...')
-  backupSessione()
   try { corrente?.end?.(undefined) } catch {}
   await delay(500)
   process.exit(0)

@@ -1,6 +1,5 @@
 // aggiorna.js: aggiorna Asa (fix RPG + diavoli e comando .evoca)
 // Uso, dentro la cartella asa-bot:  node aggiorna.js
-// Prima di sovrascrivere un file ne salva una copia: <file>.bak-aggiorna
 // Dopo ogni file controlla la sintassi: se c'è un errore ripristina la copia.
 
 const fs = require("fs")
@@ -30,7 +29,6 @@ function errore(file) {
 
 function scrivi(f, contenuto) {
   const p = qui(f)
-  const bak = p + ".bak-aggiorna"
   const esisteva = fs.existsSync(p)
   if (esisteva && !fs.existsSync(bak)) fs.copyFileSync(p, bak)
   fs.mkdirSync(path.dirname(p), { recursive: true })
