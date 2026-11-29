@@ -6,7 +6,7 @@ module.exports = {
   nome: 'info',
   categoria: 'strumenti',
   desc: 'Informazioni sul bot',
-  cmd: ['info', 'stato', 'bot'],
+  cmd: ['info', 'bot'],
   run: async ({ speciale, sock, plugins, prefisso }) => {
     const righe = [
       ['Nome', config.nome],

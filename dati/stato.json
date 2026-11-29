@@ -4,7 +4,14 @@
   "gruppi": {
     "120363411524688665@g.us": {
       "disattivati": [],
-      "soloAdmin": false
+      "soloAdmin": false,
+      "antilink": {
+        "modo": "kick",
+        "tutti": false
+      },
+      "avvisi": {
+        "26496123052225": 1
+      }
     },
     "120363429804364027@g.us": {
       "disattivati": [],
@@ -13,11 +20,16 @@
   },
   "comandi": {
     "web": 2,
-    "tag": 5,
+    "tag": 7,
     "vv": 13,
     "ping": 1,
     "caccia": 1,
     "evoca": 1,
-    "menu": 2
+    "menu": 2,
+    "antilink": 9,
+    "antispam": 1,
+    "warn": 3,
+    "kick": 1,
+    "unwarn": 2
   }
 }
