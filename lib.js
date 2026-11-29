@@ -169,8 +169,11 @@ function applicaCanale(sock) {
 function caricaPlugin(plugins) {
   plugins.clear()
   const dir = path.join(__dirname, 'plugins')
-  for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.js'))) {
-    const file = path.join(dir, f)
+  // legge anche le sottocartelle; i file che iniziano con _ sono di supporto e non vengono caricati come comandi
+  const elenca = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap(e =>
+    e.isDirectory() ? elenca(path.join(d, e.name)) : (e.name.endsWith('.js') && !e.name.startsWith('_') ? [path.join(d, e.name)] : []))
+  for (const file of elenca(dir)) {
+    const f = path.relative(dir, file)
     try {
       delete require.cache[require.resolve(file)]
       for (const p of [].concat(require(file))) {

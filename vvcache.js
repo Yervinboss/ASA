@@ -1,3 +1,4 @@
+const muto = () => {}
 const pino = require('pino')
 const { downloadMediaMessage, normalizeMessageContent } = require('@itsliaaa/baileys')
 
@@ -57,19 +58,19 @@ function vuoti(sock, lista) {
     const pieno = z.message && Object.keys(z.message).length > 0
     if (pieno && richiesti.has(id)) {
       richiesti.delete(id)
-      console.log('vv: il telefono ha risposto con ->', Object.keys(z.message).join(','))
+      muto('vv: il telefono ha risposto con ->', Object.keys(z.message).join(','))
       continue
     }
     if (pieno || z.key?.fromMe || richiesti.has(id)) continue
     if (typeof sock.requestPlaceholderResend !== 'function') { console.log('vv: questa versione di Baileys non può chiedere il messaggio al telefono'); return }
     richiesti.add(id)
-    console.log('vv: messaggio vuoto ricevuto, lo chiedo al telefono...')
+    muto('vv: messaggio vuoto ricevuto, lo chiedo al telefono...')
     const chiave = { remoteJid: z.key.remoteJid, id, participant: z.key.participant, fromMe: false }
     sock.requestPlaceholderResend(chiave)
-      .then(r => console.log('vv: richiesta inviata ->', String(r)))
+      .then(r => muto('vv: richiesta inviata ->', String(r)))
       .catch(e => { richiesti.delete(id); console.log('vv: richiesta fallita ->', e.message) })
     setTimeout(() => {
-      if (richiesti.delete(id)) console.log('vv: il telefono non ha risposto (spento, oppure WhatsApp non lo permette)')
+      if (richiesti.delete(id)) muto('vv: il telefono non ha risposto (spento, oppure WhatsApp non lo permette)')
     }, 15000).unref()
   }
 }
