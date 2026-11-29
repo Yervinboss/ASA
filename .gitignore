@@ -3,3 +3,6 @@ dati.json
 node_modules/
 *.bak*
 *.tmp
+sessione_vecchia/
+log/
+backup/
