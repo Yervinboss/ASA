@@ -10,7 +10,7 @@ const MODI = ['nativeflow', 'lista', 'bottoni', 'carousel', 'testo']
 const avvio = Date.now()
 
 const pre = () => config.prefisso
-const visibili = (plugins) => [...new Set(plugins.values())].filter(x => x.categoria && !x.nascosto)
+const visibili = (plugins) => [...new Set(plugins.values())].filter(x => x.categoria && !x.nascosto && !x._nascostoMenu)
 const comandiDi = (plugins, id) => visibili(plugins).filter(x => x.categoria === id)
 const percorsoImmagine = () => path.resolve(__dirname, config.menu.immagine)
 const immagine = () => (fs.existsSync(percorsoImmagine()) ? percorsoImmagine() : null)
@@ -68,7 +68,7 @@ function schermata(ctx, aiuto) {
 function righeCategoria(cat, plugins) {
   const lista = comandiDi(plugins, cat.id)
   const righe = lista.length
-    ? lista.map(x => `🩸 ${pre()}${x.cmd[0]}${x.uso ? ' ' + x.uso : ''}${x.desc ? ' · ' + x.desc : ''}`)
+    ? lista.map(x => `🩸 ${pre()}${x.cmd[0]}${x.uso ? ' ' + x.uso : ''}`)
     : ['🩸 ' + maiuscoletto('in arrivo')]
   return riquadro(cat.icona, cat.titolo, righe, cat.id).split('\n')
 }
@@ -121,7 +121,6 @@ async function provaInvio(tentativi, timeout = 25000) {
         invia(),
         new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout dopo ' + timeout / 1000 + 's')), timeout) }),
       ])
-      console.log('Inviato con il metodo:', nome)
       return r
     } catch (e) {
       console.log('Invio fallito con', nome, '->', e.message)
@@ -211,7 +210,7 @@ async function inviaCategoria(ctx, cat) {
   const imgCat = immagineCategoria(cat.id)
   const tentativi = []
   // foto e elenco in un solo messaggio; se la didascalia è troppo lunga, due messaggi
-  if (imgCat && testo.length <= 1000) {
+  if (imgCat && testo.length <= 1020) {
     tentativi.push(['foto con elenco', () => sock.sendMessage(jid, { senzaCanale: true, image: { url: imgCat }, caption: testo }, citata)])
   } else if (imgCat) {
     tentativi.push(['foto e poi elenco', async () => {

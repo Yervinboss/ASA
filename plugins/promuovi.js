@@ -27,7 +27,7 @@ module.exports = {
   gruppo: true,
   admin: true,
   botAdmin: true,
-  cmd: ['promuovi', 'promote'],
+  cmd: ['promuovi', 'p', 'promote'],
 
   run: async (ctx) => {
     const { sock, jid, m, prefisso, args } = ctx

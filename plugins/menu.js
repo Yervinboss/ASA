@@ -7,6 +7,7 @@ module.exports = {
   uso: '[categoria]',
   cmd: ['menu', 'help', 'aiuto'],
   run: async (ctx) => {
+    require('../categorie').sincronizza(ctx.plugins)
     const arg = (ctx.args[0] || '').toLowerCase()
     if (!arg) return ui.inviaMenu(ctx)
     if (arg === 'tutti' || arg === 'all') return ui.inviaTutti(ctx)
