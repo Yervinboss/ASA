@@ -9,6 +9,7 @@ module.exports = {
   // categorie del menu: l'id deve combaciare con "categoria" nei plugin
   categorie: [
     { id: 'giochi', icona: '⚔️', titolo: 'Guerra' },
+    { id: 'games', icona: '🕹️', titolo: 'Games' },
     { id: 'strumenti', icona: '🛠️', titolo: 'Strumenti' },
     { id: 'gruppo', icona: '👥', titolo: 'Gruppo' },
     { id: 'canale', icona: '📢', titolo: 'Canale' },

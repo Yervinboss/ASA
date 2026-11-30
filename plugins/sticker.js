@@ -89,10 +89,18 @@ module.exports = [
         const filtro = (intero
           ? 'scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos,pad=512:512:-1:-1:color=0x00000000'
           : 'scale=512:512:force_original_aspect_ratio=increase:flags=lanczos,crop=512:512') + ',format=yuva420p'
-        const opzioni = video
-          ? ['-vf', filtro + ',fps=15', '-t', '8', '-loop', '0', '-an', '-q:v', '70', '-compression_level', '6']
-          : ['-vf', filtro, '-q:v', '90', '-compression_level', '6', '-preset', 'picture']
-        await ffmpeg(['-y', '-i', entrata, ...opzioni, '-vcodec', 'libwebp', uscita])
+        const prove = video
+          ? [{ q: 30, fps: 10, t: 6 }, { q: 22, fps: 8, t: 6 }, { q: 15, fps: 8, t: 5 }, { q: 10, fps: 8, t: 4 }]
+          : [{ q: 85 }, { q: 70 }, { q: 55 }, { q: 40 }, { q: 25 }]
+        const limite = video ? 400 * 1024 : 90 * 1024
+        for (const p of prove) {
+          const opzioni = video
+            ? ['-vf', filtro + ',fps=' + p.fps, '-t', String(p.t), '-loop', '0', '-an', '-q:v', String(p.q), '-compression_level', '6']
+            : ['-vf', filtro, '-q:v', String(p.q), '-compression_level', '6', '-preset', 'picture']
+          await ffmpeg(['-y', '-i', entrata, ...opzioni, '-vcodec', 'libwebp', uscita])
+          if (fs.statSync(uscita).size <= limite) break
+        }
+        if (fs.statSync(uscita).size > (video ? 500 : 100) * 1024) return reply('Troppo pesante per diventare sticker, prova con un file piu semplice.')
         let webp = fs.readFileSync(uscita)
         try { webp = conExif(webp, creaExif(pack, autore)) } catch (e) { console.log('Exif sticker ->', e.message) }
         await invia({ sticker: webp })
