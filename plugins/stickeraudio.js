@@ -7,15 +7,32 @@ const { downloadMediaMessage, normalizeMessageContent, prepareWAMessageMedia, ge
 
 const PACK = 'ASA-BOT'
 const AUTORE = 'BY ZENO'
-const LIMITE = 400 * 1024
+const MASSIMO = 20
+const LIMITE = 480 * 1024
 const TENTATIVI = [
-  { q: 30, fps: 10, t: 6 },
-  { q: 22, fps: 8, t: 6 },
-  { q: 15, fps: 8, t: 5 },
-  { q: 10, fps: 8, t: 4 },
+  { q: 35, fps: 12 },
+  { q: 28, fps: 10 },
+  { q: 20, fps: 10 },
+  { q: 15, fps: 8 },
+  { q: 10, fps: 8 },
+  { q: 7, fps: 6 },
+  { q: 4, fps: 5 },
 ]
 
-const ffmpeg = (args) => new Promise((ok, no) => execFile('ffmpeg', args, { timeout: 60000 }, (e) => (e ? no(e) : ok())))
+const ffmpeg = (args) => new Promise((ok, no) => execFile('ffmpeg', args, { timeout: 120000 }, (e) => (e ? no(e) : ok())))
+
+const sonda = (f) => new Promise((ok) => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], (e, out) => ok(e ? '?' : Number(out).toFixed(1))))
+
+function infoWebp(buf) {
+  let i = 12, tot = 0, n = 0
+  while (i + 8 <= buf.length) {
+    const t = buf.toString('ascii', i, i + 4)
+    const l = buf.readUInt32LE(i + 4)
+    if (t === 'ANMF') { tot += buf.readUIntLE(i + 8 + 12, 3); n++ }
+    i += 8 + l + (l % 2)
+  }
+  return { n, tot }
+}
 
 function metadati(webp) {
   if (webp.toString('ascii', 12, 16) !== 'VP8X') return webp
@@ -47,7 +64,7 @@ module.exports = {
       bersaglio = { key: { remoteJid: jid, id: citato.id, participant: citato.partecipante }, message: citato.message }
     }
     if (!x.videoMessage) return reply(`Rispondi a un video con ${prefisso}sa`)
-    if ((x.videoMessage.seconds || 0) > 10) return reply('Video troppo lungo: massimo 10 secondi.')
+    if ((x.videoMessage.seconds || 0) > MASSIMO) return reply(`Video troppo lungo: massimo ${MASSIMO} secondi.`)
 
     const buffer = await downloadMediaMessage(bersaglio, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage })
     const id = Date.now() + '-' + Math.floor(Math.random() * 1e6)
@@ -56,14 +73,13 @@ module.exports = {
     const ogg = path.join(os.tmpdir(), `asa-${id}.ogg`)
     fs.writeFileSync(mp4, buffer)
     try {
-      let durata = 6
+      const durata = Math.min(x.videoMessage.seconds || MASSIMO, MASSIMO)
       for (const t of TENTATIVI) {
-        durata = t.t
         const filtro = `scale=512:512:force_original_aspect_ratio=increase:flags=lanczos,crop=512:512,format=yuva420p,fps=${t.fps}`
-        await ffmpeg(['-y', '-i', mp4, '-vf', filtro, '-t', String(t.t), '-loop', '0', '-an', '-q:v', String(t.q), '-compression_level', '6', '-vcodec', 'libwebp', webp])
+        await ffmpeg(['-y', '-i', mp4, '-vf', filtro, '-t', String(durata), '-loop', '0', '-an', '-q:v', String(t.q), '-compression_level', '6', '-vcodec', 'libwebp', webp])
         if (fs.statSync(webp).size <= LIMITE) break
       }
-      if (fs.statSync(webp).size > 500 * 1024) return reply('Video troppo pesante per diventare sticker, prova uno piu semplice.')
+      if (fs.statSync(webp).size > 500 * 1024) return reply('Video troppo pesante per diventare sticker, prova uno piu corto o piu semplice.')
 
       let haAudio = true
       try {
@@ -73,12 +89,13 @@ module.exports = {
         haAudio = false
       }
 
+
       const up = { upload: sock.waUploadToServer }
       const figura = await prepareWAMessageMedia({ sticker: metadati(fs.readFileSync(webp)) }, up)
       figura.stickerMessage.isAnimated = true
       if (haAudio) {
         const voce = await prepareWAMessageMedia({ audio: fs.readFileSync(ogg), mimetype: 'audio/ogg; codecs=opus', ptt: false }, up)
-        figura.stickerMessage.audioMessage = { ...voce.audioMessage, seconds: Math.min(durata, x.videoMessage.seconds || durata), ptt: false }
+        figura.stickerMessage.audioMessage = { ...voce.audioMessage, seconds: durata, ptt: false }
         try {
           const cartella = path.join(__dirname, '..', 'dati', 'stickeraudio')
           fs.mkdirSync(cartella, { recursive: true })

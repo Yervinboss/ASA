@@ -111,7 +111,16 @@ const tronca = (t, max) => {
   return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s
 }
 
-const log = (...a) => console.log(new Date().toLocaleTimeString('it-IT'), ...a)
+const log = (...a) => {
+  const testo = a.map(x => (x instanceof Error ? x.message : String(x))).join(' ')
+  const tipo = /^errore/i.test(testo) ? ['ERRORE ', '\x1b[31m']
+    : /duplicato/i.test(testo) ? ['ALLERTA', '\x1b[33m']
+    : /caricati/i.test(testo) ? ['FATTO  ', '\x1b[32m']
+    : ['INFO   ', '\x1b[36m']
+  const ora = new Date().toLocaleTimeString('it-IT')
+  if (process.stdout.isTTY && !process.env.NO_COLOR) console.log('\x1b[90m' + ora + ' │\x1b[0m ' + tipo[1] + '◆ ' + tipo[0] + '\x1b[90m │ \x1b[0m' + tipo[1] + testo + '\x1b[0m')
+  else console.log(ora, tipo[0].trim(), testo)
+}
 
 function creaCache(ttl) {
   const mappa = new Map()
@@ -169,6 +178,7 @@ function applicaCanale(sock) {
 function caricaPlugin(plugins) {
   plugins.clear()
   const dir = path.join(__dirname, 'plugins')
+  for (const k of Object.keys(require.cache)) if (k.startsWith(dir + path.sep)) delete require.cache[k]   // ricarico anche i file di supporto (_nome.js)
   // legge anche le sottocartelle; i file che iniziano con _ sono di supporto e non vengono caricati come comandi
   const elenca = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap(e =>
     e.isDirectory() ? elenca(path.join(d, e.name)) : (e.name.endsWith('.js') && !e.name.startsWith('_') ? [path.join(d, e.name)] : []))
@@ -180,7 +190,7 @@ function caricaPlugin(plugins) {
         if (!Array.isArray(p.cmd) || typeof p.run !== 'function') throw new Error('manca cmd[] oppure run()')
         p.nome = p.nome || p.cmd[0]
         for (const c of p.cmd) {
-          if (plugins.has(c.toLowerCase())) log('Comando duplicato:', c, '(' + f + ')')
+          if (plugins.has(c.toLowerCase())) log('Comando duplicato:', c, '(' + f + ' contro ' + (plugins.get(c.toLowerCase()).nome || '?') + ')')
           plugins.set(c.toLowerCase(), p)
         }
       }
@@ -188,7 +198,7 @@ function caricaPlugin(plugins) {
       log('Errore nel plugin', f, '->', e.message)
     }
   }
-  log('Comandi caricati:', plugins.size)
+  log('Comandi caricati:', plugins.size, '· plugin:', new Set(plugins.values()).size)
 }
 
 module.exports = {

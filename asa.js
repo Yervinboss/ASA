@@ -19,13 +19,20 @@ const EVENTI = ['group-participants.update', 'groups.update', 'call']
 const bot = config.bot || {}
 const cfg = {
   online: false,            // appari online quando il bot si collega
-  ignoraVecchi: 0,          // secondi: ignora i messaggi più vecchi di tanto (0 = no)
+  ignoraVecchi: 180,          // secondi: ignora i messaggi più vecchi di tanto (0 = no)
   leggi: false,             // segna i messaggi come letti
   rifiutaChiamate: false,   // rifiuta in automatico le chiamate
   logFile: true,            // salva i log in ./log/asa.log
   ricaricaAuto: true,       // ricarica i plugin quando salvi un file
   watchdogMinuti: 0,        // riconnette se non arriva nulla per X minuti (0 = no)
   concorrenza: 8,           // quanti comandi in parallelo al massimo
+  timeoutComando: 60,       // secondi: un comando bloccato viene abbandonato (0 = no)
+  wakeLock: true,           // su Termux tiene sveglio il telefono (termux-wake-lock)
+  heartbeatMinuti: 0,       // stampa una riga di stato ogni X minuti (0 = no)
+  backupMinuti: 30,         // backup automatico di creds.json (0 = no)
+  avvisaOwner: true,        // manda un messaggio all'owner quando il bot si collega
+  animazione: true,         // intro animata all'avvio (false = banner fisso)
+  avvisaSeStesso: false,    // scrive anche nella chat del bot con se stesso quando si collega
   codaMax: 200,             // oltre questa coda i messaggi vengono scartati
   ...bot,
   antiFlood: bot.antiFlood === false
@@ -43,6 +50,10 @@ if (numero && !metodo) metodo = '2'
 let tentativi = 0
 let corrente = null          // socket attuale
 let chiusura = false
+let fermato = false          // true se WhatsApp ha chiuso la sessione: non devo riconnettermi
+let domandaAperta = false    // true mentre il terminale fa una domanda
+let avvisatoOwner = false
+let timerBackup = null
 let serviziAvviati = false
 let ultimoEvento = Date.now()
 
@@ -53,9 +64,9 @@ const stats = {
 
 // ───────────── LOG COLORATO + FILE ─────────────
 const colori = process.stdout.isTTY && !process.env.NO_COLOR
-const C = { r: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', rosso: '\x1b[31m', verde: '\x1b[32m', giallo: '\x1b[33m', mag: '\x1b[35m', cia: '\x1b[36m' }
+const C = { r: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', rosso: '\x1b[31m', verde: '\x1b[32m', giallo: '\x1b[33m', mag: '\x1b[35m', cia: '\x1b[36m', sangue: '\x1b[38;5;196m', grigio: '\x1b[90m' }
 const paint = (c, t) => colori ? c + t + C.r : t
-const TIPI = { info: ['ℹ️ ', C.cia], ok: ['✅', C.verde], avviso: ['⚠️ ', C.giallo], errore: ['❌', C.rosso], conn: ['🔌', C.mag] }
+const TIPI = { info: ['INFO   ', C.cia], ok: ['FATTO  ', C.verde], avviso: ['ALLERTA', C.giallo], errore: ['ERRORE ', C.rosso], conn: ['LINK   ', C.mag] }
 const CARTELLA_LOG = path.join(__dirname, 'log')
 
 function scriviFile(riga) {
@@ -71,13 +82,28 @@ function scriviFile(riga) {
 function log(tipo, ...parti) {
   const [icona, col] = TIPI[tipo] || TIPI.info
   const testo = parti.map(p => typeof p === 'string' ? p : (p instanceof Error ? p.message : util.inspect(p, { depth: 2 }))).join(' ')
-  console.log(paint(C.dim, new Date().toLocaleTimeString('it-IT')) + ' ' + icona + ' ' + paint(col, testo))
+  console.log(paint(C.grigio, new Date().toLocaleTimeString('it-IT') + ' │') + ' ' + paint(col, '◆ ' + icona) + paint(C.grigio, ' │ ') + paint(tipo === 'errore' ? C.bold + col : col, testo))
   const dettaglio = parti.find(p => p instanceof Error)?.stack
   scriviFile('[' + new Date().toISOString() + '] ' + tipo.toUpperCase() + ' ' + testo + (dettaglio ? '\n' + dettaglio : ''))
 }
 
 process.on('unhandledRejection', (e) => { stats.errori++; log('errore', 'Promessa non gestita ->', e instanceof Error ? e : String(e?.message || e)) })
 process.on('uncaughtException', (e) => { stats.errori++; log('errore', 'Errore non gestito ->', e instanceof Error ? e : String(e?.message || e)) })
+
+// se gli errori non gestiti si ripetono troppo in fretta, mi riconnetto da solo
+const erroriRecenti = []
+for (const ev of ['unhandledRejection', 'uncaughtException']) {
+  process.on(ev, () => {
+    const ora = Date.now()
+    erroriRecenti.push(ora)
+    while (erroriRecenti.length && ora - erroriRecenti[0] > 60000) erroriRecenti.shift()
+    if (erroriRecenti.length >= 20 && !chiusura) {
+      erroriRecenti.length = 0
+      log('avviso', 'Troppi errori in un minuto: mi riconnetto')
+      riavvia('troppi errori').catch(() => {})
+    }
+  })
+}
 
 // ───────────── UTILITÀ ─────────────
 function durata(ms) {
@@ -87,12 +113,18 @@ function durata(ms) {
 
 const soloCifre = (jid) => String(jid || '').split('@')[0].split(':')[0].replace(/\D/g, '')
 
+function nativoDi(i) {
+  const p = i.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson
+  if (!p) return ''
+  try { return String(JSON.parse(p).id || '') } catch { return '' }
+}
+
 function testoDi(m) {
   const x = m.message || {}
   const i = x.ephemeralMessage?.message || x.viewOnceMessage?.message || x
   return i.conversation || i.extendedTextMessage?.text || i.imageMessage?.caption || i.videoMessage?.caption ||
     i.buttonsResponseMessage?.selectedButtonId || i.listResponseMessage?.singleSelectReply?.selectedRowId ||
-    i.templateButtonReplyMessage?.selectedId || ''
+    i.templateButtonReplyMessage?.selectedId || nativoDi(i) || ''
 }
 
 function riepilogo() {
@@ -110,31 +142,123 @@ function riepilogo() {
   ].join('\n')
 }
 
-function riquadro(righe) {
-  const l = Math.max(...righe.map(r => [...r].length))
-  const out = ['╔' + '═'.repeat(l + 2) + '╗']
-  for (const r of righe) out.push('║ ' + r + ' '.repeat(l - [...r].length) + ' ║')
-  out.push('╚' + '═'.repeat(l + 2) + '╝')
-  return out.map(r => paint(C.cia, r)).join('\n')
+const senzaColori = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '')
+
+function riquadro(righe, titolo) {
+  const larg = (s) => [...senzaColori(s)].length
+  const l = Math.max(...righe.map(larg), titolo ? larg(titolo) + 4 : 0)
+  const b = (s) => paint(C.sangue, s)
+  const su = titolo
+    ? b('┏━') + paint('\x1b[41;97;1m', ' ' + titolo + ' ') + b('━'.repeat(l - larg(titolo) - 1) + '┓')
+    : b('┏' + '━'.repeat(l + 2) + '┓')
+  const out = [su]
+  for (const r of righe) out.push(b('┃') + ' ' + r + ' '.repeat(l - larg(r)) + ' ' + b('┃'))
+  out.push(b('┗' + '━'.repeat(l + 2) + '┛'))
+  return out.join('\n')
+}
+
+const LOGO = [
+  ' █████╗ ███████╗ █████╗ ',
+  '██╔══██╗██╔════╝██╔══██╗',
+  '███████║███████╗███████║',
+  '██╔══██║╚════██║██╔══██║',
+  '██║  ██║███████║██║  ██║',
+  '╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝',
+]
+const GRAD = [196, 196, 160, 160, 124, 88]
+const grad = (i, t) => colori ? '\x1b[38;5;' + GRAD[i % GRAD.length] + 'm' + C.bold + t + C.r : t
+const sorteggia = (a) => a[Math.floor(Math.random() * a.length)]
+
+const FRASI_AVVIO = [
+  'Ogni link è un nemico. Ogni nemico verrà tagliato.',
+  'Non serve un esercito. Basta un contratto.',
+  'Sangue chiama sangue.',
+  'La guerra non finisce: cambia solo bersaglio.',
+  'Chi disturba il campo ne esce a pezzi.',
+  'Qui non si chiede il permesso.',
+]
+const FRASI_ADDIO = [
+  'Il campo resta vuoto. Per ora.',
+  'La lama si raffredda. Non si spezza.',
+  'Torno nel sangue. Tornerò.',
+]
+
+const dente = (i) => paint('\x1b[38;5;' + (i % 2 ? 196 : 88) + 'm', i % 2 ? '╲' : '╱')
+const denti = (n = 48) => Array.from({ length: n }, (_, i) => dente(i)).join('')
+
+function infoBanner() {
+  const nome = (config.nome || 'Asa').toUpperCase()
+  return [
+    paint(C.bold, nome + '  ·  WhatsApp Bot  ·  v' + VERSIONE),
+    '» Runtime ........ Node ' + process.version,
+    '» Libreria ....... Baileys by @itsliaaa',
+    paint(C.grigio, 'Scrivi "aiuto" qui nel terminale per i comandi'),
+  ]
 }
 
 function banner() {
+  if (process.stdout.isTTY) process.stdout.write('\x1b]0;' + (config.nome || 'Asa') + ' Bot\x07')
+  console.log('\n' + denti())
+  console.log(LOGO.map((r, i) => grad(i, r)).join('\n'))
+  console.log(denti())
+  console.log(paint(C.sangue + C.bold, '  ◆ IL DIAVOLO DELLA GUERRA ◆'))
+  console.log(paint(C.grigio, '  ' + sorteggia(FRASI_AVVIO)) + '\n')
+  console.log(riquadro(infoBanner(), (config.nome || 'Asa').toUpperCase()) + '\n')
+}
+
+async function intro() {
+  if (!process.stdout.isTTY || cfg.animazione === false || !colori) return banner()
+  const pausa = (ms) => new Promise(r => setTimeout(r, ms))
+  process.stdout.write('\x1b]0;' + (config.nome || 'Asa') + ' Bot\x07\n')
+  for (let i = 0; i < 48; i++) { process.stdout.write(dente(i)); await pausa(8) }
+  console.log('')
+  for (let i = 0; i < LOGO.length; i++) { console.log(grad(i, LOGO[i])); await pausa(70) }
+  console.log(denti())
+  console.log(paint(C.sangue + C.bold, '  ◆ IL DIAVOLO DELLA GUERRA ◆'))
+  console.log(paint(C.grigio, '  ' + sorteggia(FRASI_AVVIO)) + '\n')
+  const fasi = ['sveglio il diavolo', 'affilo la lama', 'firmo il contratto']
+  for (let p = 0; p <= 24; p++) {
+    process.stdout.write('\r  ' + paint(C.sangue, '█'.repeat(p) + '░'.repeat(24 - p)) + ' ' + paint(C.grigio, fasi[Math.min(2, Math.floor(p / 8))].padEnd(20)))
+    await pausa(35)
+  }
+  process.stdout.write('\r' + ' '.repeat(60) + '\r')
+  console.log(riquadro(infoBanner(), (config.nome || 'Asa').toUpperCase()) + '\n')
+}
+
+function outro() {
+  if (!process.stdout.isTTY) return
   console.log('\n' + riquadro([
-    (config.nome || 'Asa').toUpperCase() + '  ·  WhatsApp Bot  ·  v' + VERSIONE,
-    'Node ' + process.version + '  ·  Baileys by @itsliaaa',
-    'Scrivi "aiuto" qui nel terminale per i comandi',
-  ]) + '\n')
+    paint(C.sangue + C.bold, 'IL CONTRATTO SI CHIUDE'),
+    '» Attiva per ..... ' + durata(Date.now() - stats.avvio),
+    '» Comandi gestiti  ' + stats.gestiti,
+    '» Errori ......... ' + stats.errori,
+  ], 'SPENTA') + '\n' + paint(C.grigio, '  ' + sorteggia(FRASI_ADDIO)) + '\n')
 }
 
 // ───────────── SESSIONE: CONTROLLO E BACKUP ─────────────
 const fileCreds = () => path.join(config.sessione, 'creds.json')
+
+const fileBackup = () => path.join(config.sessione, 'creds.backup.json')
 
 function controllaSessione() {
   try {
     if (!fs.existsSync(fileCreds())) return
     JSON.parse(fs.readFileSync(fileCreds(), 'utf8'))
   } catch {
+    if (fs.existsSync(fileBackup())) {
+      fs.copyFileSync(fileBackup(), fileCreds())
+      log('avviso', 'creds.json danneggiato: ripristinato dal backup')
+    } else log('avviso', 'creds.json danneggiato e nessun backup disponibile')
+  }
 }
+
+function backupSessione() {
+  try {
+    if (!fs.existsSync(fileCreds())) return
+    const t = fs.readFileSync(fileCreds(), 'utf8')
+    JSON.parse(t)   // salvo il backup solo se il file è valido
+    fs.writeFileSync(fileBackup(), t)
+  } catch {}
 }
 
 // ───────────── ANTI-DOPPIONI, ANTI-FLOOD E CODA ─────────────
@@ -192,7 +316,7 @@ function elabora(sock, m) {
   esegui(async () => {
     const t = Date.now()
     try {
-      await gestisci(sock, m, plugins)
+      await conTimeout(gestisci(sock, m, plugins), m)
       stats.gestiti++
     } catch (e) {
       stats.errori++
@@ -242,6 +366,7 @@ function consoleComandi() {
   if (!process.stdin.isTTY) return
   const rl = readline.createInterface({ input: process.stdin })
   rl.on('line', async (riga) => {
+    if (domandaAperta) return
     const [cmd, ...resto] = riga.trim().toLowerCase().split(/\s+/)
     switch (cmd) {
       case 'aiuto': case 'help': case '?':
@@ -251,6 +376,10 @@ function consoleComandi() {
           'reload     → ricarica i plugin',
           'riavvia    → riconnette il bot',
           'pulisci    → pulisce il terminale',
+          'log [n]    → ultime righe del log',
+          'gruppi     → gruppi in cui sono',
+          'invia N T  → manda un messaggio a un numero',
+          'backup     → salva subito la sessione',
           'esci       → spegne il bot',
         ]) + '\n')
         break
@@ -261,6 +390,31 @@ function consoleComandi() {
         break
       }
       case 'reload': ricaricaPlugin(); break
+      case 'log': {
+        try {
+          const n = Math.min(50, parseInt(resto[0]) || 15)
+          const righe = fs.readFileSync(path.join(CARTELLA_LOG, 'asa.log'), 'utf8').trim().split('\n').slice(-n)
+          console.log('\n' + righe.join('\n') + '\n')
+        } catch { console.log('Nessun log disponibile.') }
+        break
+      }
+      case 'gruppi': {
+        try {
+          const g = Object.values(await corrente.groupFetchAllParticipating())
+          console.log('\n👥 ' + g.length + ' gruppi:\n' + g.map(x => ' • ' + (x.subject || '?') + ' (' + x.participants.length + ')').join('\n') + '\n')
+        } catch (e) { log('errore', 'Non riesco a leggere i gruppi ->', e) }
+        break
+      }
+      case 'invia': {
+        const [dest, ...parole] = riga.trim().split(/\s+/).slice(1)
+        const num = soloCifre(dest)
+        if (!num || !parole.length) { console.log('Uso: invia 39333... testo del messaggio'); break }
+        try { await corrente.sendMessage(num + '@s.whatsapp.net', { text: parole.join(' ') }); log('ok', 'Messaggio inviato a ' + num) } catch (e) { log('errore', 'Invio fallito ->', e) }
+        break
+      }
+      case 'backup':
+        if (typeof backupSessione === 'function') { backupSessione(); log('ok', 'Backup della sessione salvato') } else console.log('Backup non disponibile.')
+        break
       case 'riavvia': await riavvia('console'); break
       case 'pulisci': console.clear(); banner(); break
       case 'esci': case 'exit': await spegni('console'); break
@@ -274,6 +428,19 @@ function consoleComandi() {
 function avviaServizi() {
   if (serviziAvviati) return
   serviziAvviati = true
+  if (cfg.backupMinuti > 0) setInterval(backupSessione, cfg.backupMinuti * 60000).unref()
+  if (cfg.wakeLock && String(process.env.PREFIX || '').includes('com.termux')) require('child_process').exec('termux-wake-lock', () => {})
+  if (cfg.heartbeatMinuti > 0) {
+    setInterval(() => log('info', 'Stato · attivo da ' + durata(Date.now() - stats.avvio) + ' · ' + stats.gestiti + ' comandi · ' + stats.errori + ' errori · RAM ' + (process.memoryUsage().rss / 1048576).toFixed(0) + ' MB'), cfg.heartbeatMinuti * 60000).unref()
+  }
+  setInterval(() => {   // controllo di salute: se il socket è chiuso e nessuno se n'è accorto, mi riconnetto
+    if (chiusura || fermato || !corrente) return
+    const ws = corrente.ws
+    if (ws && (ws.isClosed === true || ws.isClosing === true)) {
+      log('avviso', 'Il socket risulta chiuso: mi riconnetto')
+      riavvia('socket chiuso').catch(e => log('errore', 'Errore nel riavvio ->', e))
+    }
+  }, 60000).unref()
   guardaPlugin()
   consoleComandi()
   setInterval(() => {   // pulizia memoria
@@ -296,8 +463,9 @@ function avviaServizi() {
 // ───────────── COLLEGAMENTO ─────────────
 function chiedi(domanda) {
   return new Promise(res => {
+    domandaAperta = true
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-    rl.question(domanda, r => { rl.close(); res(r.trim()) })
+    rl.question(domanda, r => { rl.close(); domandaAperta = false; res(r.trim()) })
   })
 }
 
@@ -334,7 +502,8 @@ function collegaEventi(sock, gen) {
 
 
 async function avvia() {
-  caricaPlugin(plugins)
+  fermato = false
+  if (!plugins.size) caricaPlugin(plugins)
   controllaSessione()
   const gen = ++generazione
   const { state, saveCreds } = await useMultiFileAuthState(config.sessione)
@@ -369,13 +538,23 @@ async function avvia() {
   if (nuova && metodo === '2') {
     if (!numero) numero = (await chiedi('Numero con prefisso, senza + (es. 39333...): ')).replace(/\D/g, '')
     await delay(3000)
-    try {
-      const codice = await sock.requestPairingCode(numero)
-      console.log('\n' + riquadro(['Codice di collegamento:  ' + (codice.match(/.{1,4}/g) || [codice]).join('-')]) + '\n')
-    } catch (e) { log('errore', 'Impossibile ottenere il codice ->', e) }
+    for (let prova = 1; prova <= 3; prova++) {
+      try {
+        const codice = await sock.requestPairingCode(numero)
+        console.log('\n' + riquadro(['Codice di collegamento:  ' + (codice.match(/.{1,4}/g) || [codice]).join('-')], 'PAIRING') + '\n')
+        break
+      } catch (e) {
+        log('errore', 'Codice non ottenuto (tentativo ' + prova + '/3) ->', e)
+        if (prova < 3) await delay(3000)
+      }
+    }
   }
 
-  sock.ev.on('creds.update', saveCreds)
+  sock.ev.on('creds.update', async () => {
+    await saveCreds()
+    clearTimeout(timerBackup)
+    timerBackup = setTimeout(() => { if (typeof backupSessione === 'function') backupSessione() }, 5000)
+  })
   collegaEventi(sock, gen)
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
@@ -388,20 +567,29 @@ async function avvia() {
     if (connection === 'connecting') log('conn', 'Mi collego a WhatsApp...')
     if (connection === 'open') {
       tentativi = 0
+      const nome = config.nome || 'Asa'
+      const voce = (k, v) => '» ' + k.padEnd(15, '.') + ' ' + v
       console.log('\n' + riquadro([
-        config.nome + ' è online',
-        'Numero: ' + (soloCifre(sock.user?.id) || '?'),
-        'Plugin: ' + new Set(plugins.values()).size,
-        'Anti-flood: ' + (cfg.antiFlood.attivo ? 'attivo' : 'spento') + '  ·  Ricarica auto: ' + (cfg.ricaricaAuto ? 'sì' : 'no'),
-      ]) + '\n')
-      scriviFile('[' + new Date().toISOString() + '] OK ' + config.nome + ' online')
+        paint(C.sangue + C.bold, 'LA GUERRA HA INIZIO') + '  ·  ' + nome.toUpperCase() + ' È ONLINE',
+        voce('Numero', soloCifre(sock.user?.id) || '?'),
+        voce('Comandi', plugins.size + '  (plugin: ' + new Set(plugins.values()).size + ')'),
+        voce('Anti-flood', cfg.antiFlood.attivo ? 'attivo' : 'spento'),
+        voce('Ricarica auto', cfg.ricaricaAuto ? 'sì' : 'no'),
+        voce('Timeout', cfg.timeoutComando ? cfg.timeoutComando + 's per comando' : 'nessuno'),
+        voce('Messaggi vecchi', cfg.ignoraVecchi ? 'ignorati oltre ' + cfg.ignoraVecchi + 's' : 'accettati'),
+      ], 'ONLINE') + '\n')
+      scriviFile('[' + new Date().toISOString() + '] OK ' + nome + ' online')
+      if (typeof backupSessione === 'function') backupSessione()
       avviaServizi()
+      annunciaOwner(sock)
     }
     if (connection === 'close') {
       const codice = new Boom(lastDisconnect?.error)?.output?.statusCode
       if (codice === DisconnectReason.loggedOut) {
-        log('errore', 'Sessione chiusa. Cancella la cartella ' + config.sessione + ' e riavvia.')
+        fermato = true
+        await sessioneChiusa(gen)
       } else if (codice === DisconnectReason.connectionReplaced) {
+        fermato = true
         log('avviso', 'Sessione aperta altrove: non mi riconnetto. Chiudi l\'altra istanza e riavvia.')
       } else {
         stats.riconnessioni++
@@ -428,6 +616,83 @@ async function avvia() {
   })
 }
 
+// ───────────── AIUTI: TIMEOUT, SESSIONE CHIUSA, SALVATAGGIO ─────────────
+function conTimeout(promessa, m) {
+  const s = cfg.timeoutComando
+  if (!s) return promessa
+  let timer
+  const scadenza = new Promise((_, no) => {
+    timer = setTimeout(() => no(new Error('comando bloccato da oltre ' + s + 's: ' + testoDi(m).split(' ')[0])), s * 1000)
+  })
+  return Promise.race([promessa, scadenza]).finally(() => clearTimeout(timer))
+}
+
+async function sessioneChiusa(gen) {
+  log('errore', 'WhatsApp ha chiuso la sessione (dispositivo scollegato).')
+  if (!process.stdin.isTTY) return log('errore', 'Cancella la cartella ' + config.sessione + ' e riavvia.')
+  const r = (await chiedi('Vuoi ricollegare il bot adesso? (s/n): ')).toLowerCase()
+  if (!r.startsWith('s')) return log('avviso', 'Ok. Per ripartire cancella la cartella ' + config.sessione + ' e riavvia.')
+  try { fs.renameSync(config.sessione, config.sessione + '.vecchia-' + Date.now()) } catch (e) { return log('errore', 'Non riesco a spostare la sessione ->', e) }
+  metodo = null
+  if (gen === generazione && !chiusura) avvia().catch(e => log('errore', 'Errore nel riavvio ->', e))
+}
+
+function salvaDati() {
+  try { require('./db').salva() } catch {}
+  if (typeof backupSessione === 'function') backupSessione()
+}
+
+// ───────────── AVVISO ALL'OWNER ─────────────
+function gotico(s) {
+  return [...String(s)].map(c => {
+    if (c >= 'a' && c <= 'z') return String.fromCodePoint(0x1D586 + c.charCodeAt(0) - 97)
+    return c
+  }).join('')
+}
+
+async function annunciaOwner(sock) {
+  if (!cfg.avvisaOwner || avvisatoOwner) return
+  avvisatoOwner = true
+  const testo = [
+    '༺ ' + gotico((config.nome || 'Asa').toLowerCase() + ' online') + ' ༻',
+    '',
+    '† ' + gotico('ora') + ' » ' + new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
+    '† ' + gotico('versione') + ' » ' + VERSIONE,
+    '† ' + gotico('comandi') + ' » ' + plugins.size,
+    '† ' + gotico('ram') + ' » ' + (process.memoryUsage().rss / 1048576).toFixed(0) + ' MB',
+    '† ' + gotico('riconnessioni') + ' » ' + stats.riconnessioni,
+  ].join('\n')
+
+  // destinatari: uso gli indirizzi come sono scritti in config.owner (un LID resta xxxx@lid)
+  const dest = new Set()
+  for (const o of [].concat(config.owner || config.owners || config.proprietari || [])) {
+    const s = String(o).trim()
+    if (!s) continue
+    if (s.includes('@')) dest.add(s.replace(/:\d+@/, '@'))
+    else if (s.replace(/\D/g, '')) dest.add(s.replace(/\D/g, '') + '@s.whatsapp.net')
+  }
+  if (cfg.avvisaSeStesso && sock.user?.id) dest.add(soloCifre(sock.user.id) + '@s.whatsapp.net')
+  if (!dest.size) return log('avviso', 'Nessun owner in config: non so a chi dire che sono online')
+
+  for (const jid of dest) {
+    try {
+      let a = jid
+      if (jid.endsWith('@s.whatsapp.net')) {   // per i numeri normali controllo che esistano
+        try {
+          const [r] = (await sock.onWhatsApp(jid)) || []
+          if (!r?.exists) {
+            log('errore', 'Il numero ' + soloCifre(jid) + ' non risulta su WhatsApp: controlla config.owner')
+            continue
+          }
+          a = r.jid || jid
+        } catch (e) { log('avviso', 'Non riesco a verificare ' + soloCifre(jid) + ', provo a scrivere lo stesso') }
+      }
+      const inviato = await sock.sendMessage(a, { text: testo })
+      log('ok', 'Avviso di accensione inviato a ' + a + ' · id ' + String(inviato?.key?.id || '?').slice(0, 8))
+    } catch (e) { log('avviso', 'Avviso a ' + jid + ' non riuscito ->', e) }
+  }
+}
+
 // ───────────── RIAVVIO E SPEGNIMENTO ─────────────
 async function riavvia(motivo = 'manuale') {
   if (chiusura) return
@@ -444,6 +709,8 @@ async function spegni(motivo = 'manuale') {
   chiusura = true
   generazione++
   log('avviso', 'Spegnimento in corso (' + motivo + ')...')
+  salvaDati()
+  outro()
   try { corrente?.end?.(undefined) } catch {}
   await delay(500)
   process.exit(0)
@@ -452,5 +719,4 @@ async function spegni(motivo = 'manuale') {
 process.on('SIGINT', () => spegni('Ctrl+C'))
 process.on('SIGTERM', () => spegni('SIGTERM'))
 
-banner()
-avvia().catch(e => log('errore', 'Errore all\'avvio ->', e))
+intro().catch(() => {}).then(() => avvia()).catch(e => log('errore', 'Errore all\'avvio ->', e))

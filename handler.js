@@ -5,9 +5,13 @@ const {
   archivio, cornice, simile, identitaMessaggio,
 } = require('./lib')
 
-const attese = new Map()      // id messaggio -> { fn, jid } (risposte "con il numero")
-const cooldown = new Map()    // utente:comando -> ultimo uso
-const avvisi = new Map()      // chiave -> ultima volta che il bot ha risposto con un avviso (così non spamma)
+const attese = new Map()        // id messaggio -> { fn, jid } (risposte "con il numero")
+const cooldown = new Map()      // identità:comando -> ultimo uso
+const avvisi = new Map()        // chiave -> ultima volta che il bot ha risposto con un avviso (così non spamma)
+const nativoRotto = new Map()   // chat -> quando i bottoni nativi hanno fallito (per non ritentarli a ogni messaggio)
+
+const TEMPO_HOOK = 5000         // un controllo "messaggio" più lento di così viene ignorato
+const PAUSA_NATIVO = 10 * 60 * 1000
 
 // dati che restano anche dopo il riavvio: utenti bloccati, manutenzione, impostazioni dei gruppi, uso dei comandi
 const stato = archivio('stato', { bloccati: {}, manutenzione: false, gruppi: {}, comandi: {} })
@@ -15,9 +19,22 @@ const S = stato.dati
 
 setInterval(() => {
   const ora = Date.now()
-  for (const [k, t] of cooldown) if (ora - t > 60000) cooldown.delete(k)
+  for (const [k, t] of cooldown) if (ora - t > 10 * 60 * 1000) cooldown.delete(k)
   for (const [k, t] of avvisi) if (ora - t > 120000) avvisi.delete(k)
+  for (const [k, t] of nativoRotto) if (ora - t > PAUSA_NATIVO) nativoRotto.delete(k)
 }, 5 * 60 * 1000).unref()
+
+// ───────── salvataggio ritardato (raggruppa le scritture, non scrive il file a ogni comando) ─────────
+let timerSalva = null
+function salvaTardi(ms = 3000) {
+  if (timerSalva) return
+  timerSalva = setTimeout(() => {
+    timerSalva = null
+    try { stato.salva() } catch (e) { console.log('Salvataggio stato non riuscito ->', e.message) }
+  }, ms)
+  timerSalva.unref()
+}
+process.on('exit', () => { if (timerSalva) { try { stato.salva() } catch {} } })
 
 const impostazioni = (jid) => (S.gruppi[jid] ||= { disattivati: [], soloAdmin: false })
 
@@ -39,6 +56,31 @@ function bloccato(m) {
     return b
   }
   return null
+}
+
+// menzioni e risposta del messaggio (contextInfo), anche se dentro un messaggio temporaneo o "visualizza una volta"
+function contextInfoDi(m) {
+  const msg = m.message || {}
+  const interno = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message || msg
+  return Object.values(interno).map(v => v?.contextInfo).find(Boolean) || null
+}
+
+// esegue una promessa ma smette di aspettarla dopo `ms` (restituisce null)
+function conTempo(promessa, ms) {
+  let t
+  return Promise.race([
+    promessa,
+    new Promise(res => { t = setTimeout(() => res(null), ms); t.unref() }),
+  ]).finally(() => clearTimeout(t))
+}
+
+// true appena uno dei controlli restituisce true; false se finiscono tutti senza
+function qualcunoTrue(promesse) {
+  return new Promise(res => {
+    let restanti = promesse.length
+    if (!restanti) return res(false)
+    for (const p of promesse) p.then(v => { if (v === true) res(true); else if (--restanti === 0) res(false) })
+  })
 }
 
 // ───────── dati del gruppo (con cache) ─────────
@@ -68,6 +110,7 @@ function creaBase(sock, m, plugins) {
   const disp = dispositivo(m.key.id)
   const avanzato = !config.bot.soloAndroid || disp === 'android'
   const citata = { quoted: m }
+  let datiGruppo = null   // infoGruppo si legge una volta sola per messaggio
 
   const base = {
     sock, m, jid, plugins, disp, avanzato,
@@ -90,7 +133,6 @@ function creaBase(sock, m, plugins) {
     reagisci: (emoji) => sock.sendMessage(jid, { react: { key: m.key, text: emoji } }).catch(() => {}),
     modifica: (msg, testo) => sock.sendMessage(jid, { text: testo, edit: msg.key }),
     elimina: (key) => sock.sendMessage(jid, { delete: key }),
-    infoGruppo: (forza) => infoGruppo(sock, m, forza),
     ricarica: () => caricaPlugin(plugins),
     attendi: (id, fn) => {
       attese.set(id, { fn, jid })
@@ -100,10 +142,23 @@ function creaBase(sock, m, plugins) {
     errore: (t, extra = {}) => sock.sendMessage(jid, { text: '❌ ' + t, ...extra }, citata),
   }
 
+  // dati del gruppo: la prima chiamata li legge, le altre riusano il risultato (forza = true li rilegge)
+  base.infoGruppo = (forza) => {
+    if (forza || !datiGruppo) {
+      const p = infoGruppo(sock, m, forza)
+      datiGruppo = p
+      p.catch(() => { if (datiGruppo === p) datiGruppo = null })
+    }
+    return datiGruppo
+  }
+
   // lancia un altro comando come se l'utente l'avesse scritto: ctx.esegui('menu giochi')
+  // mantiene menzioni e risposta del messaggio originale, così il comando lanciato vede lo stesso bersaglio
   base.esegui = (comando) => {
     const testo = comando.startsWith(config.prefisso) ? comando : config.prefisso + comando
-    return gestisci(sock, { ...m, message: { conversation: testo }, _livello: (m._livello || 0) + 1 }, plugins)
+    const ci = contextInfoDi(m)
+    const message = ci ? { extendedTextMessage: { text: testo, contextInfo: ci } } : { conversation: testo }
+    return gestisci(sock, { ...m, message, _livello: (m._livello || 0) + 1 }, plugins)
   }
 
   // menu "con il numero": l'utente risponde al messaggio con un numero e parte la voce scelta
@@ -148,11 +203,15 @@ function creaBase(sock, m, plugins) {
   }
 
   // testo con bottoni nativeFlow: se il dispositivo non li regge, manda solo il testo
+  // se i bottoni falliscono, per qualche minuto in quella chat si manda subito il testo (senza ritentare a ogni messaggio)
   base.nativo = async (testo, bottoni, extra = {}) => {
-    if (avanzato) {
+    if (avanzato && !nativoRotto.has(jid)) {
       try {
         return await sock.sendMessage(jid, { text: testo, footer: config.stile.firma, nativeFlow: bottoni, ...extra }, citata)
-      } catch (e) { console.log('nativeFlow non inviabile, uso il testo ->', e.message) }
+      } catch (e) {
+        nativoRotto.set(jid, Date.now())
+        console.log('nativeFlow non inviabile, uso il testo ->', e.message)
+      }
     }
     return sock.sendMessage(jid, { text: testo, ...(extra.mentions ? { mentions: extra.mentions } : {}) }, citata)
   }
@@ -170,33 +229,143 @@ function creaBase(sock, m, plugins) {
   return base
 }
 
+// ───────── controlli prima di lanciare un comando (ognuno risponde da solo e restituisce true se il comando va fermato) ─────────
+
+async function bloccaManutenzione(ctx) {
+  if (!S.manutenzione || ctx.owner) return false
+  if (puoiAvvisare('manut:' + ctx.jid, 60000)) await ctx.reply('🛠️ Il bot è in manutenzione, riprova più tardi.').catch(() => {})
+  return true
+}
+
+async function bloccaPermessi(ctx, plugin) {
+  const no = async (t) => { await ctx.reply(t).catch(() => {}); return true }
+  if (plugin.owner && !ctx.owner) return no('Solo il proprietario può usare questo comando.')
+  if ((plugin.gruppo || plugin.admin || plugin.botAdmin) && !ctx.gruppo) return no('Questo comando funziona solo nei gruppi.')
+  if (plugin.privato && ctx.gruppo) return no('Questo comando funziona solo in chat privata.')
+  if (plugin.admin || plugin.botAdmin) {
+    const g = await ctx.infoGruppo().catch(() => null)
+    if (!g) return no('Non riesco a leggere i dati del gruppo, riprova tra poco.')
+    if (plugin.admin && !g.eAdmin && !ctx.owner) return no('Solo gli admin del gruppo possono usare questo comando.')
+    if (plugin.botAdmin && !g.botAdmin) return no('Per usare questo comando devo essere admin del gruppo.')
+  }
+  return false
+}
+
+// impostazioni del gruppo: comandi spenti e modalità "solo admin" (un plugin con `sempre: true` le salta)
+async function bloccaImpostazioni(ctx, plugin) {
+  if (!ctx.gruppo || ctx.owner || plugin.sempre) return false
+  const imp = impostazioni(ctx.jid)
+  if (imp.disattivati.includes(plugin.nome)) {
+    if (puoiAvvisare('off:' + ctx.jid + plugin.nome, 30000)) await ctx.reply('🔇 Il comando *' + config.prefisso + plugin.nome + '* è disattivato in questo gruppo.').catch(() => {})
+    return true
+  }
+  if (imp.soloAdmin) {
+    const g = await ctx.infoGruppo().catch(() => null)
+    if (!g?.eAdmin) return true
+  }
+  return false
+}
+
+// un plugin può avere `argomenti: 1` (minimo) e `uso: '.ban @utente'`
+async function bloccaArgomenti(ctx, plugin) {
+  if (!plugin.argomenti || ctx.args.length >= plugin.argomenti) return false
+  await ctx.reply('ℹ️ Uso: ' + (plugin.uso || config.prefisso + plugin.nome + ' ...')).catch(() => {})
+  return true
+}
+
+// anti-spam: si controllano tutte le identità dell'utente (numero e LID), così cambiare identità non aggira l'attesa
+// se aspetti troppo poco ti metto solo ⏳, senza riempire la chat
+function bloccaCooldown(ctx, plugin) {
+  const ids = [...identitaMessaggio(ctx.m)]
+  if (!ids.length) ids.push(ctx.chi)
+  const ora = Date.now()
+  const limite = plugin.cooldown ?? config.bot.cooldown ?? 0
+  const resta = Math.max(...ids.map(i => limite - (ora - (cooldown.get(i + ':' + plugin.nome) || 0))))
+  if (!ctx.owner && resta > 0) {
+    if (puoiAvvisare('cd:' + ids[0] + ':' + plugin.nome, 5000)) ctx.reagisci('⏳')
+    return true
+  }
+  for (const i of ids) cooldown.set(i + ':' + plugin.nome, ora)
+  return false
+}
+
+// ───────── esecuzione del comando ─────────
+
+// i guadagni dell'rpg non devono mai far fallire un comando riuscito
+function premia(ctx) {
+  try { Promise.resolve(require('./rpg').guadagna(ctx)).catch(() => {}) } catch {}
+}
+
+async function lancia(sock, ctx, plugin) {
+  const { comando } = ctx
+  if (config.bot.leggi) sock.readMessages([ctx.m.key]).catch(() => {})
+  if (config.bot.scrivendo) sock.sendPresenceUpdate('composing', ctx.jid).catch(() => {})
+
+  const limite = plugin.timeout ?? config.bot.timeoutComando ?? 120000   // 0 = nessun limite
+  let scadenza
+  try {
+    const corsa = [plugin.run(ctx)]
+    if (limite > 0) corsa.push(new Promise((_, no) => { scadenza = setTimeout(() => no(new Error('il comando ha impiegato più di ' + limite / 1000 + 's')), limite) }))
+    await Promise.race(corsa)
+    S.comandi[plugin.nome] = (S.comandi[plugin.nome] || 0) + 1
+    salvaTardi()
+    if (config.bot.reazioni) ctx.reagisci('✅')
+    if (!plugin.nascosto) premia(ctx)
+  } catch (e) {
+    console.log('Errore nel comando', comando, '->', e)
+    if (config.bot.reazioni) ctx.reagisci('❌')
+    await ctx.reply(config.stile.errore).catch(() => {})
+    // se config.bot.segnalaErrori è true, ti scrive il problema in privato (al primo owner)
+    const primo = config.bot.segnalaErrori && [].concat(config.owner).map(numeroDi).filter(Boolean)[0]
+    if (primo) {
+      sock.sendMessage(primo + '@s.whatsapp.net', {
+        text: cornice('ERRORE', ['Comando: ' + config.prefisso + comando, 'Chat: ' + ctx.jid, 'Utente: ' + numeroDi(ctx.chi), '', String(e?.message || e).slice(0, 300)]),
+      }).catch(() => {})
+    }
+  } finally {
+    clearTimeout(scadenza)
+    if (config.bot.scrivendo) sock.sendPresenceUpdate('paused', ctx.jid).catch(() => {})
+  }
+}
+
 // ───────── smistamento dei messaggi ─────────
+
+// plugin con un controllo `messaggio` (antilink, antispam...)
+const hookDi = (plugins) => [...new Set(plugins.values())].filter(p => p.messaggio)
 
 async function gestisci(sock, m, plugins) {
   if ((m._livello || 0) > 3) return   // protezione: un comando che ne lancia un altro all'infinito
-  const testo = leggiTesto(m)
-  const base = creaBase(sock, m, plugins)
+  const testo = String(leggiTesto(m) || '')
+  const jid = m.key.remoteJid
+  const gruppo = jid.endsWith('@g.us')
+  const eComando = testo.startsWith(config.prefisso)
+  const c = citato(m)
+  const attesa = (!m._livello && c) ? attese.get(c.id) : null   // un comando lanciato da un altro non risponde alle attese
+  const hooks = gruppo && !m._livello ? hookDi(plugins) : []
+
+  // messaggio che al bot non serve (non è un comando, nessuno aspetta una risposta, nessun controllo da fare): non costruisco nulla
+  if (!eComando && !attesa && !hooks.length) return
 
   // utenti bloccati: il bot li ignora del tutto (i proprietari non si possono bloccare)
-  if (!base.owner && bloccato(m)) return
+  if (!eOwner(m) && bloccato(m)) return
+
+  const base = creaBase(sock, m, plugins)
 
   // risposta a un messaggio che aspettava una risposta (es. il menu "con il numero")
-  const c = base.citato
-  if (c && attese.has(c.id)) {
-    const attesa = attese.get(c.id)
-    if (attesa.jid === base.jid) {
-      try { if (await attesa.fn(testo.trim(), base)) return } catch (e) { console.log('Errore nella risposta attesa ->', e) }
-    }
+  if (attesa && attesa.jid === jid) {
+    try { if (await attesa.fn(testo.trim(), base)) return } catch (e) { console.log('Errore nella risposta attesa ->', e) }
   }
 
-  if (base.gruppo && !m._livello) {
-    for (const p of new Set(plugins.values())) {
-      if (!p.messaggio) continue
-      try { if (await p.messaggio({ ...base, testo }) === true) return } catch (e) { console.log('Errore nel controllo', p.nome, '->', e.message) }
-    }
+  // controlli dei plugin su ogni messaggio di gruppo: partono insieme, ognuno con un tempo massimo
+  if (hooks.length) {
+    const prove = hooks.map(p => conTempo(
+      Promise.resolve().then(() => p.messaggio({ ...base, testo })).catch(e => { console.log('Errore nel controllo', p.nome, '->', e.message); return null }),
+      TEMPO_HOOK,
+    ))
+    if (await qualcunoTrue(prove)) return
   }
 
-  if (!testo.startsWith(config.prefisso)) return
+  if (!eComando) return
   const trovato = testo.slice(config.prefisso.length).match(/^\s*(\S+)([\s\S]*)$/)
   if (!trovato) return
   const comando = trovato[1].toLowerCase()
@@ -214,79 +383,13 @@ async function gestisci(sock, m, plugins) {
 
   const ctx = { ...base, comando, args: resto ? resto.split(/\s+/) : [], testo: resto }
 
-  // manutenzione: rispondono solo i proprietari
-  if (S.manutenzione && !ctx.owner) {
-    if (puoiAvvisare('manut:' + ctx.jid, 60000)) await ctx.reply('🛠️ Il bot è in manutenzione, riprova più tardi.').catch(() => {})
-    return
-  }
+  if (await bloccaManutenzione(ctx)) return
+  if (await bloccaPermessi(ctx, plugin)) return
+  if (await bloccaImpostazioni(ctx, plugin)) return
+  if (await bloccaArgomenti(ctx, plugin)) return
+  if (bloccaCooldown(ctx, plugin)) return
 
-  // permessi
-  if (plugin.owner && !ctx.owner) return ctx.reply('Solo il proprietario può usare questo comando.')
-  if ((plugin.gruppo || plugin.admin || plugin.botAdmin) && !ctx.gruppo) return ctx.reply('Questo comando funziona solo nei gruppi.')
-  if (plugin.privato && ctx.gruppo) return ctx.reply('Questo comando funziona solo in chat privata.')
-  if (plugin.admin || plugin.botAdmin) {
-    const g = await ctx.infoGruppo().catch(() => null)
-    if (!g) return ctx.reply('Non riesco a leggere i dati del gruppo, riprova tra poco.')
-    if (plugin.admin && !g.eAdmin && !ctx.owner) return ctx.reply('Solo gli admin del gruppo possono usare questo comando.')
-    if (plugin.botAdmin && !g.botAdmin) return ctx.reply('Per usare questo comando devo essere admin del gruppo.')
-  }
-
-  // impostazioni del gruppo: comandi spenti e modalità "solo admin" (un plugin con `sempre: true` le salta)
-  if (ctx.gruppo && !ctx.owner && !plugin.sempre) {
-    const imp = impostazioni(ctx.jid)
-    if (imp.disattivati.includes(plugin.nome)) {
-      if (puoiAvvisare('off:' + ctx.jid + plugin.nome, 30000)) await ctx.reply('🔇 Il comando *' + config.prefisso + plugin.nome + '* è disattivato in questo gruppo.').catch(() => {})
-      return
-    }
-    if (imp.soloAdmin) {
-      const g = await ctx.infoGruppo().catch(() => null)
-      if (!g?.eAdmin) return
-    }
-  }
-
-  // controllo degli argomenti: un plugin può avere `argomenti: 1` (minimo) e `uso: '.ban @utente'`
-  if (plugin.argomenti && ctx.args.length < plugin.argomenti) {
-    return ctx.reply('ℹ️ Uso: ' + (plugin.uso || config.prefisso + plugin.nome + ' ...'))
-  }
-
-  // anti-spam (se aspetti troppo poco ti metto solo ⏳, senza riempire la chat)
-  const chiave = ctx.chi + ':' + plugin.nome
-  const ora = Date.now()
-  const resta = (plugin.cooldown ?? config.bot.cooldown) - (ora - (cooldown.get(chiave) || 0))
-  if (!ctx.owner && resta > 0) {
-    if (puoiAvvisare('cd:' + chiave, 5000)) ctx.reagisci('⏳')
-    return
-  }
-  cooldown.set(chiave, ora)
-
-  if (config.bot.leggi) sock.readMessages([m.key]).catch(() => {})
-  if (config.bot.scrivendo) sock.sendPresenceUpdate('composing', ctx.jid).catch(() => {})
-
-  const limite = plugin.timeout ?? config.bot.timeoutComando ?? 120000   // 0 = nessun limite
-  let scadenza
-  try {
-    const corsa = [plugin.run(ctx)]
-    if (limite > 0) corsa.push(new Promise((_, no) => { scadenza = setTimeout(() => no(new Error('il comando ha impiegato più di ' + limite / 1000 + 's')), limite) }))
-    await Promise.race(corsa)
-    S.comandi[plugin.nome] = (S.comandi[plugin.nome] || 0) + 1
-    stato.salva()
-    if (config.bot.reazioni) ctx.reagisci('✅')
-    if (!plugin.nascosto) require('./rpg').guadagna(ctx).catch(() => {})
-  } catch (e) {
-    console.log('Errore nel comando', comando, '->', e)
-    if (config.bot.reazioni) ctx.reagisci('❌')
-    await ctx.reply(config.stile.errore).catch(() => {})
-    // se config.bot.segnalaErrori è true, ti scrive il problema in privato (al primo owner)
-    const primo = config.bot.segnalaErrori && [].concat(config.owner).map(numeroDi).filter(Boolean)[0]
-    if (primo) {
-      sock.sendMessage(primo + '@s.whatsapp.net', {
-        text: cornice('ERRORE', ['Comando: ' + config.prefisso + comando, 'Chat: ' + ctx.jid, 'Utente: ' + numeroDi(ctx.chi), '', String(e?.message || e).slice(0, 300)]),
-      }).catch(() => {})
-    }
-  } finally {
-    clearTimeout(scadenza)
-    if (config.bot.scrivendo) sock.sendPresenceUpdate('paused', ctx.jid).catch(() => {})
-  }
+  await lancia(sock, ctx, plugin)
 }
 
 module.exports = { gestisci, infoGruppo, stato: S, salvaStato: stato.salva }
