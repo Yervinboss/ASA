@@ -341,7 +341,7 @@ async function gestisci(sock, m, plugins) {
   const eComando = testo.startsWith(config.prefisso)
   const c = citato(m)
   const attesa = (!m._livello && c) ? attese.get(c.id) : null   // un comando lanciato da un altro non risponde alle attese
-  const hooks = gruppo && !m._livello ? hookDi(plugins) : []
+  const hooks = !m._livello ? hookDi(plugins).filter((p) => gruppo || p.ancheInPrivato) : []
 
   // messaggio che al bot non serve (non è un comando, nessuno aspetta una risposta, nessun controllo da fare): non costruisco nulla
   if (!eComando && !attesa && !hooks.length) return

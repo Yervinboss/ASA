@@ -32,25 +32,28 @@ const json = async (url) => {
 const lancia = (cmd, args, ms = 120000) => new Promise((ok, no) =>
   execFile(cmd, args, { timeout: ms, maxBuffer: 30 * 1024 * 1024 }, (e, out, err) => (e ? no(Object.assign(e, { stderr: String(err || '') })) : ok(String(out)))))
 
-// sceglie il video che somiglia di più al brano: stessa durata, non troppo lungo
-function scegli(candidati, durata) {
-  const buoni = candidati.filter(v => v.id && v.durata > 0 && v.durata <= 1200)
-  const vicino = durata ? buoni.find(v => Math.abs(v.durata - durata) <= Math.max(10, durata * 0.2)) : null
-  return vicino || buoni[0] || candidati.find(v => v.id) || null
+// ordina i video trovati: prima quelli con la durata del brano, poi gli altri (se ne provano fino a 3)
+function ordina(candidati, durata) {
+  const validi = candidati.filter(v => v.id)
+  const buoni = validi.filter(v => v.durata > 0 && v.durata <= 1200)
+  const tol = Math.max(10, durata * 0.2)
+  const vicini = durata ? buoni.filter(v => Math.abs(v.durata - durata) <= tol).sort((a, b) => Math.abs(a.durata - durata) - Math.abs(b.durata - durata)) : []
+  const visti = new Set()
+  return [...vicini, ...buoni, ...validi].filter(v => !visti.has(v.id) && visti.add(v.id)).slice(0, 3)
 }
 
 async function trovaVideo(query, durata) {
   if (yts) {
     try {
       const r = await yts(query)
-      const v = scegli((r.videos || []).map(x => ({ id: x.videoId, durata: x.seconds || 0 })), durata)
-      if (v) return v
+      const v = ordina((r.videos || []).map(x => ({ id: x.videoId, durata: x.seconds || 0 })), durata)
+      if (v.length) return v
     } catch (e) { console.log('album: yt-search fallito ->', e.message) }
   }
   const out = await lancia('yt-dlp', ['--no-warnings', '--skip-download', '--flat-playlist', '--dump-single-json', '--socket-timeout', '15', 'ytsearch5:' + query], 60000)
   const j = JSON.parse(out)
-  const v = scegli((j.entries || []).map(x => ({ id: x.id, durata: x.duration || 0 })), durata)
-  if (!v) throw new Error('nessun risultato')
+  const v = ordina((j.entries || []).map(x => ({ id: x.id, durata: x.duration || 0 })), durata)
+  if (!v.length) throw new Error('nessun risultato')
   return v
 }
 
@@ -130,38 +133,50 @@ module.exports = [
     cmd: ['albumdl'],
     argomenti: 2,
     cooldown: 2000,
-    timeout: 360000,
+    timeout: 420000,
     run: async (ctx) => {
       const durata = Number(ctx.args[0]) || 0
       const query = ctx.args.slice(1).join(' ').trim()
       if (!query) return ctx.reply('Brano non valido.')
       ctx.reagisci('⏳')
-      let video
+      let candidati
       try {
-        try { video = await trovaVideo(query, durata) } catch (e) {
+        try { candidati = await trovaVideo(query, durata) } catch (e) {
           if (e.code === 'ENOENT') throw e
-          video = await trovaVideo(query + ' audio', durata)
+          candidati = await trovaVideo(query + ' audio', durata)
         }
       } catch (e) {
         if (e.code === 'ENOENT') return ctx.reply('Serve yt-dlp: pkg install yt-dlp')
         console.log('albumdl ricerca ->', JSON.stringify(query), '->', (e.stderr || e.message).slice(-300))
         return ctx.reply('Non ho trovato questo brano su YouTube.')
       }
-      if (video.durata > 1800) return ctx.reply('Il brano trovato è troppo lungo.')
+      const provare = candidati.filter(v => !v.durata || v.durata <= 1800)
+      if (!provare.length) return ctx.reply('Il brano trovato è troppo lungo.')
+
       const base = 'asa-album-' + Date.now() + '-' + Math.floor(Math.random() * 1e6)
+      const ogg = path.join(os.tmpdir(), base + '-vocale.ogg')
+      const pulizia = () => { for (const f of fs.readdirSync(os.tmpdir()).filter(x => x.startsWith(base))) fs.rm(path.join(os.tmpdir(), f), () => {}) }
+      let pronto = false
       try {
-        await lancia('yt-dlp', ['--no-playlist', '--no-warnings', '--no-mtime', '-N', '4', '--socket-timeout', '15', '-f', 'bestaudio/best', '-o', path.join(os.tmpdir(), base + '.%(ext)s'), 'https://www.youtube.com/watch?v=' + video.id], 300000)
-        const trovato = fs.readdirSync(os.tmpdir()).find(f => f.startsWith(base) && !f.endsWith('.part'))
-        if (!trovato) throw new Error('file non creato')
-        const ogg = path.join(os.tmpdir(), base + '-vocale.ogg')
-        await lancia('ffmpeg', ['-y', '-i', path.join(os.tmpdir(), trovato), '-vn', '-c:a', 'libopus', '-b:a', '96k', '-ar', '48000', '-ac', '1', '-f', 'ogg', ogg], 120000)
+        // se un video non si scarica (bloccato, con limiti di eta, non disponibile) prova il successivo
+        for (const video of provare) {
+          try {
+            await lancia('yt-dlp', ['--no-playlist', '--no-warnings', '--no-mtime', '-N', '4', '--socket-timeout', '15', '-f', 'bestaudio/best', '-o', path.join(os.tmpdir(), base + '.%(ext)s'), 'https://www.youtube.com/watch?v=' + video.id], 120000)
+            const trovato = fs.readdirSync(os.tmpdir()).find(f => f.startsWith(base) && !f.endsWith('.part') && !f.endsWith('.ogg'))
+            if (!trovato) throw new Error('file non creato')
+            await lancia('ffmpeg', ['-y', '-i', path.join(os.tmpdir(), trovato), '-vn', '-c:a', 'libopus', '-b:a', '96k', '-ar', '48000', '-ac', '1', '-f', 'ogg', ogg], 120000)
+            pronto = true
+            break
+          } catch (e) {
+            if (e.code === 'ENOENT') return ctx.reply('Serve yt-dlp e ffmpeg: pkg install yt-dlp ffmpeg')
+            console.log('albumdl: video', video.id, 'non scaricabile ->', (e.stderr || e.message).slice(-200))
+            pulizia()
+          }
+        }
+        if (!pronto) return ctx.reply('Non sono riuscito a scaricare questo brano, riprova tra poco.')
         await ctx.invia({ audio: { url: ogg }, mimetype: 'audio/ogg; codecs=opus', ptt: true })
-      } catch (e) {
-        if (e.code === 'ENOENT') return ctx.reply('Serve yt-dlp e ffmpeg: pkg install yt-dlp ffmpeg')
-        console.log('albumdl ->', (e.stderr || e.message).slice(-300))
-        throw e
       } finally {
-        for (const f of fs.readdirSync(os.tmpdir()).filter(x => x.startsWith(base))) fs.rm(path.join(os.tmpdir(), f), () => {})
+        pulizia()
       }
     },
   },

@@ -74,6 +74,8 @@ module.exports = {
   categoria: 'strumenti',
   desc: 'Unisce uno sticker (animato o no) e un vocale',
   cmd: ['sv', 'stickervocale'],
+  ancheInPrivato: true,
+  messaggio: require('./_riconosci'),
   run: async ({ sock, m, jid, citato, reply, prefisso }) => {
     if (!citato?.message) return reply(`Rispondi a uno sticker o a un vocale con ${prefisso}sv`)
     const x = normalizeMessageContent(citato.message) || {}
@@ -115,6 +117,8 @@ module.exports = {
         const cartella = path.join(__dirname, '..', 'dati', 'stickeraudio')
         fs.mkdirSync(cartella, { recursive: true })
         fs.copyFileSync(ogg, path.join(cartella, Buffer.from(figura.stickerMessage.fileSha256).toString('hex') + '.ogg'))
+        const orig = crypto.createHash('sha256').update(sticker.buffer).digest('hex')
+        fs.copyFileSync(ogg, path.join(cartella, orig + '.ogg'))
       } catch (e) { console.log('audio dello sticker non salvato ->', e.message) }
       const msg = generateWAMessageFromContent(jid, { stickerMessage: figura.stickerMessage }, { quoted: m, userJid: sock.user.id })
       await sock.relayMessage(jid, msg.message, { messageId: msg.key.id })
