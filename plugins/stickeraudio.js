@@ -6,7 +6,7 @@ const { execFile } = require('child_process')
 const { downloadMediaMessage, normalizeMessageContent, prepareWAMessageMedia, generateWAMessageFromContent } = require('@itsliaaa/baileys')
 
 const PACK = 'ASA-BOT'
-const AUTORE = 'BY ZENO'
+const AUTORE = 'BY ASA'
 const MASSIMO = 20
 const LIMITE = 480 * 1024
 const TENTATIVI = [
@@ -19,7 +19,7 @@ const TENTATIVI = [
   { q: 4, fps: 5 },
 ]
 
-const ffmpeg = (args) => new Promise((ok, no) => execFile('ffmpeg', args, { timeout: 120000 }, (e) => (e ? no(e) : ok())))
+const ffmpeg = (args) => new Promise((ok, no) => execFile('ffmpeg', args, { timeout: 45000 }, (e) => (e ? no(e) : ok())))
 
 const sonda = (f) => new Promise((ok) => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], (e, out) => ok(e ? '?' : Number(out).toFixed(1))))
 
@@ -56,6 +56,8 @@ module.exports = {
   categoria: 'strumenti',
   desc: 'Video in sticker con audio',
   cmd: ['sa', 'stickeraudio'],
+  timeout: 150000,
+  cooldown: 4000,
   run: async ({ sock, m, jid, citato, reply, prefisso }) => {
     let bersaglio = m
     let x = normalizeMessageContent(m.message) || {}
@@ -74,7 +76,9 @@ module.exports = {
     fs.writeFileSync(mp4, buffer)
     try {
       const durata = Math.min(x.videoMessage.seconds || MASSIMO, MASSIMO)
+      const inizio = Date.now()
       for (const t of TENTATIVI) {
+        if (Date.now() - inizio > 100000) break
         const filtro = `scale=512:512:force_original_aspect_ratio=increase:flags=lanczos,crop=512:512,format=yuva420p,fps=${t.fps}`
         await ffmpeg(['-y', '-i', mp4, '-vf', filtro, '-t', String(durata), '-loop', '0', '-an', '-q:v', String(t.q), '-compression_level', '6', '-vcodec', 'libwebp', webp])
         if (fs.statSync(webp).size <= LIMITE) break

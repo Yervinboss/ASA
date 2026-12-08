@@ -33,8 +33,10 @@ module.exports = {
   categoria: 'strumenti',
   desc: 'Velocità e stato del bot',
   cmd: ['ping'],
-  run: async ({ nativo, ricevuto, prefisso }) => {
-    const ms = Math.max(0, Date.now() - ricevuto)
+  run: async ({ nativo, reagisci, prefisso }) => {
+    const t0 = Date.now()
+    await reagisci('🏓')   // il tempo di andata e ritorno con WhatsApp
+    const ms = Date.now() - t0
 
     const ramBot = process.memoryUsage().rss
     const ramTot = os.totalmem()

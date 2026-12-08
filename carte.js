@@ -37,7 +37,7 @@ async function avatar(sock, jid, iniziale) {
   const D = 170
   try {
     const url = await sock.profilePictureUrl(jid, 'image')
-    const r = await fetch(url)
+    const r = await fetch(url, { signal: AbortSignal.timeout(6000) })
     const im = await Jimp.read(Buffer.from(await r.arrayBuffer()))
     im.cover({ w: D, h: D })
     return im

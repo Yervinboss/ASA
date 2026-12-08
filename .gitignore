@@ -1,11 +1,8 @@
 sessione/
+sessione*/
 dati.json
+dati/
 node_modules/
+log/
 *.bak*
 *.tmp
-sessione_vecchia/
-log/
-backup/
-node_modules/
-log/
-dati/

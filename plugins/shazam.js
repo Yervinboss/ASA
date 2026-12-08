@@ -8,7 +8,8 @@ const { downloadMediaMessage, normalizeMessageContent } = require('@itsliaaa/bai
 let firma = ''
 try { firma = require('../config').stile.firma || '' } catch {}
 const LIB = path.join(process.env.PREFIX || '/data/data/com.termux/files/usr', 'lib')
-const PYLIB = fs.readdirSync(LIB).find(f => /^libpython[\d.]+\.so$/.test(f)) || ''
+let PYLIB = ''
+try { PYLIB = fs.readdirSync(LIB).find(f => /^libpython[\d.]+\.so$/.test(f)) || '' } catch {}
 const LDP = 'LD_PRELOAD=' + (PYLIB ? path.join(LIB, PYLIB) : '')
 
 // ───────── stile gotico grassetto ─────────
@@ -82,7 +83,7 @@ let cmdMp3 = null
         const s = await global.asaSong.cerca(`${r.artista} ${r.titolo}`)
         cmdScarica = `${prefisso}songdl audio ${s.id}`
 cmdMp3 = `${prefisso}songdl mp3 ${s.id}`
-        if (s.durata <= 1800) global.asaSong.precarica(s.id).catch(() => {})
+        
       } catch (e) { console.log('shazam ricerca ->', e.message) }
       if (r.copertina) {
         try {

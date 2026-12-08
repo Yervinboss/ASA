@@ -96,7 +96,7 @@ module.exports = {
 
     // pulizia: azzero gli avvisi degli espulsi e tolgo il messaggio citato
     if (imp?.avvisi) {
-      for (const x of ok) delete imp.avvisi[x.n]
+      for (const x of ok) { delete imp.avvisi[x.n]; const pp = trovati.get(x.id); if (pp) delete imp.avvisi[numeroDi(pp.id)] }
       ctx.salva()
     }
     if (ctx.citato?.id && ctx.citato?.partecipante) {

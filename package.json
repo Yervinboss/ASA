@@ -4,14 +4,13 @@
   "description": "Asa - bot WhatsApp",
   "main": "asa.js",
   "scripts": {
-    "start": "node asa.js"
+    "start": "node --max-http-header-size=65536 asa.js"
   },
   "keywords": [],
   "type": "commonjs",
   "dependencies": {
     "@hapi/boom": "^10.0.1",
     "@itsliaaa/baileys": "^0.5.6",
-    "@napi-rs/image": "^1.16.0",
     "jimp": "^1.7.0",
     "pino": "^10.4.0",
     "qrcode-terminal": "^0.12.0",

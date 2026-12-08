@@ -2,7 +2,7 @@
 // Rispondi a uno sticker: il bot risale al pacchetto e te lo manda
 
 const PACK = 'ASA-BOT'
-const AUTORE = 'BY ZENO'
+const AUTORE = 'BY ASA'
 
 const API = 'https://api.sticker.ly/v4/stickerPack/smartSearch'
 const HEADERS = {

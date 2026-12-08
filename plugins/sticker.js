@@ -64,6 +64,8 @@ module.exports = [
     desc: 'Foto o video in sticker',
     uso: '[intero] [pacchetto | autore]',
     cmd: ['sticker', 's', 'stiker'],
+    timeout: 200000,
+    cooldown: 4000,
     run: async ({ sock, m, jid, citato, args, reply, invia, prefisso }) => {
       let bersaglio = m
       let x = normalizeMessageContent(m.message) || {}
@@ -74,6 +76,7 @@ module.exports = [
       const video = !!x.videoMessage
       if (!x.imageMessage && !video) return reply(`Invia una foto o un video con ${prefisso}s, oppure rispondi a uno`)
       if (video && (x.videoMessage.seconds || 0) > 10) return reply('Video troppo lungo: massimo 10 secondi.')
+      if (video && Number(String(x.videoMessage.fileLength || 0)) > 25 * 1048576) return reply('Video troppo pesante: massimo 25 MB.')
 
       const parti = args.join(' ').split('|').map(t => t.trim())
       const intero = /(^|\s)(intero|full|tutto)(\s|$)/i.test(parti[0])
@@ -90,7 +93,7 @@ module.exports = [
           ? 'scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos,pad=512:512:-1:-1:color=0x00000000'
           : 'scale=512:512:force_original_aspect_ratio=increase:flags=lanczos,crop=512:512') + ',format=yuva420p'
         const prove = video
-          ? [{ q: 30, fps: 10, t: 6 }, { q: 22, fps: 8, t: 6 }, { q: 15, fps: 8, t: 5 }, { q: 10, fps: 8, t: 4 }]
+          ? [{ q: 30, fps: 10, t: 10 }, { q: 22, fps: 8, t: 10 }, { q: 15, fps: 8, t: 9 }, { q: 10, fps: 8, t: 8 }, { q: 6, fps: 6, t: 6 }]
           : [{ q: 85 }, { q: 70 }, { q: 55 }, { q: 40 }, { q: 25 }]
         const limite = video ? 400 * 1024 : 90 * 1024
         for (const p of prove) {

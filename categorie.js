@@ -44,13 +44,13 @@ function sincronizza(plugins) {
     const id = p.cmd && p.cmd[0]
     p.categoria = o.spostati[id] || p._cat
     p._nascostoMenu = o.nascosti.includes(id)
-    if (!p.categoria || p.nascosto) continue
+    if (!p.categoria || p.nascosto || p.categoria === 'owner') continue
     if (o.rimosse.includes(p.categoria)) continue
     if (config.categorie.some(c => c.id === p.categoria)) continue
     config.categorie.push({ id: p.categoria, icona: '📁', titolo: p.categoria[0].toUpperCase() + p.categoria.slice(1) })
   }
   for (let i = config.categorie.length - 1; i >= 0; i--) {
-    if (o.rimosse.includes(config.categorie[i].id)) config.categorie.splice(i, 1)
+    if (o.rimosse.includes(config.categorie[i].id) || config.categorie[i].id === 'owner') config.categorie.splice(i, 1)
   }
   if (o.ordine.length) {
     const pos = (c) => { const i = o.ordine.indexOf(c.id); return i < 0 ? 99 : i }

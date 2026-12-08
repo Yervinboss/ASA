@@ -1,26 +1,9 @@
+const { contextInfo } = require('../lib')
 const { numeroDi } = require('../lib')
-
-const MAX_AVVISI = 3
-
-// ───────── stile gotico grassetto ─────────
-function gotico(t) {
-  return [...String(t)].map(c => {
-    if (c >= 'a' && c <= 'z') return String.fromCodePoint(0x1D586 + c.charCodeAt(0) - 97)
-    if (c >= 'A' && c <= 'Z') return String.fromCodePoint(0x1D56C + c.charCodeAt(0) - 65)
-    return c
-  }).join('')
-}
-const titolo = (t) => `༺ ${gotico(t)} ༻`
-const riga = (k, v) => `† ${gotico(k)} » ${v}`
+const { titolo, riga, canonico, MAX_AVVISI } = require('./_comune')
 
 // chi è il bersaglio: il messaggio a cui rispondi, oppure il primo membro taggato
-function destinatario(ctx) {
-  const citato = ctx.citato?.partecipante
-  if (citato) return citato
-  const x = ctx.m.message || {}
-  const i = x.ephemeralMessage?.message || x
-  return i.extendedTextMessage?.contextInfo?.mentionedJid?.[0] || null
-}
+const destinatario = (ctx) => ctx.citato?.partecipante || contextInfo(ctx.m).mentionedJid?.[0] || null
 
 module.exports = {
   nome: 'unwarn',
@@ -35,17 +18,16 @@ module.exports = {
     const chi = destinatario(ctx)
     if (!chi) {
       return ctx.reply([
-        titolo('unwarn'),
-        '',
+        titolo('unwarn'), '',
         '† rispondi a un messaggio oppure tagga il membro',
         `† esempio: ${prefisso}unwarn @utente`,
         `† per azzerarli: ${prefisso}unwarn @utente tutti`,
       ].join('\n'))
     }
 
-    const n = numeroDi(chi)
-    const tag = '@' + n
-    const attuali = (imp.avvisi && imp.avvisi[n]) || 0
+    const tag = '@' + numeroDi(chi)
+    const chiave = await canonico(ctx, chi)
+    const attuali = (imp.avvisi && (imp.avvisi[chiave] || imp.avvisi[numeroDi(chi)])) || 0
     if (!attuali) {
       return sock.sendMessage(jid, {
         text: [titolo('unwarn'), '', tag, riga('avvisi', 'nessuno, e gia pulito')].join('\n'),
@@ -55,8 +37,11 @@ module.exports = {
 
     const tutti = args.some(a => a.toLowerCase() === 'tutti')
     const restano = tutti ? 0 : attuali - 1
-    if (restano > 0) imp.avvisi[n] = restano
-    else delete imp.avvisi[n]
+    // gli avvisi vecchi potevano essere salvati col numero al posto del LID: tolgo da entrambe le voci
+    for (const k of new Set([chiave, numeroDi(chi)])) {
+      if (restano > 0) imp.avvisi[k] = restano
+      else delete imp.avvisi[k]
+    }
     ctx.salva()
 
     await sock.sendMessage(jid, {

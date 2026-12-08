@@ -32,6 +32,15 @@ const json = async (url) => {
 const lancia = (cmd, args, ms = 120000) => new Promise((ok, no) =>
   execFile(cmd, args, { timeout: ms, maxBuffer: 30 * 1024 * 1024 }, (e, out, err) => (e ? no(Object.assign(e, { stderr: String(err || '') })) : ok(String(out)))))
 
+const ALT = [['--extractor-args', 'youtube:player_client=ios,web_safari'], ['--extractor-args', 'youtube:player_client=tv']]
+async function ytdlp(args, ms) {
+  let ultimo
+  for (const extra of [[], ...ALT]) {
+    try { return await lancia('yt-dlp', [...extra, ...args], ms) } catch (e) { if (e.code === 'ENOENT' || e.killed) throw e; ultimo = e }
+  }
+  throw ultimo
+}
+
 // ordina i video trovati: prima quelli con la durata del brano, poi gli altri (se ne provano fino a 3)
 function ordina(candidati, durata) {
   const validi = candidati.filter(v => v.id)
@@ -39,7 +48,7 @@ function ordina(candidati, durata) {
   const tol = Math.max(10, durata * 0.2)
   const vicini = durata ? buoni.filter(v => Math.abs(v.durata - durata) <= tol).sort((a, b) => Math.abs(a.durata - durata) - Math.abs(b.durata - durata)) : []
   const visti = new Set()
-  return [...vicini, ...buoni, ...validi].filter(v => !visti.has(v.id) && visti.add(v.id)).slice(0, 3)
+  return [...vicini, ...buoni, ...validi].filter(v => !visti.has(v.id) && visti.add(v.id)).slice(0, 5)
 }
 
 async function trovaVideo(query, durata) {
@@ -50,7 +59,7 @@ async function trovaVideo(query, durata) {
       if (v.length) return v
     } catch (e) { console.log('album: yt-search fallito ->', e.message) }
   }
-  const out = await lancia('yt-dlp', ['--no-warnings', '--skip-download', '--flat-playlist', '--dump-single-json', '--socket-timeout', '15', 'ytsearch5:' + query], 60000)
+  const out = await lancia('yt-dlp', ['--no-warnings', '--skip-download', '--flat-playlist', '--dump-single-json', '--socket-timeout', '15', 'ytsearch8:' + query], 60000)
   const j = JSON.parse(out)
   const v = ordina((j.entries || []).map(x => ({ id: x.id, durata: x.duration || 0 })), durata)
   if (!v.length) throw new Error('nessun risultato')
@@ -159,9 +168,11 @@ module.exports = [
       let pronto = false
       try {
         // se un video non si scarica (bloccato, con limiti di eta, non disponibile) prova il successivo
+        const fine = Date.now() + 380000
         for (const video of provare) {
+          if (Date.now() > fine) break
           try {
-            await lancia('yt-dlp', ['--no-playlist', '--no-warnings', '--no-mtime', '-N', '4', '--socket-timeout', '15', '-f', 'bestaudio/best', '-o', path.join(os.tmpdir(), base + '.%(ext)s'), 'https://www.youtube.com/watch?v=' + video.id], 120000)
+            await ytdlp(['--no-playlist', '--no-warnings', '--no-mtime', '-N', '4', '--socket-timeout', '15', '-f', 'bestaudio/best', '-o', path.join(os.tmpdir(), base + '.%(ext)s'), 'https://www.youtube.com/watch?v=' + video.id], 120000)
             const trovato = fs.readdirSync(os.tmpdir()).find(f => f.startsWith(base) && !f.endsWith('.part') && !f.endsWith('.ogg'))
             if (!trovato) throw new Error('file non creato')
             await lancia('ffmpeg', ['-y', '-i', path.join(os.tmpdir(), trovato), '-vn', '-c:a', 'libopus', '-b:a', '96k', '-ar', '48000', '-ac', '1', '-f', 'ogg', ogg], 120000)

@@ -27,6 +27,16 @@ const riga = (k, v) => `† ${gotico(k)} » ${v}`
 const lancia = (cmd, args, ms = 120000) => new Promise((ok, no) =>
   execFile(cmd, args, { timeout: ms, maxBuffer: 30 * 1024 * 1024 }, (e, out, err) => (e ? no(Object.assign(e, { stderr: String(err || '') })) : ok(String(out)))))
 
+const ALT = [['--extractor-args', 'youtube:player_client=ios,web_safari'], ['--extractor-args', 'youtube:player_client=tv']]
+// prova normale e, se YouTube rifiuta subito, altri client (se scade il tempo non riprova: sarebbe solo più lungo)
+async function ytdlp(args, ms) {
+  let ultimo
+  for (const extra of [[], ...ALT]) {
+    try { return await lancia('yt-dlp', [...extra, ...args], ms) } catch (e) { if (e.code === 'ENOENT' || e.killed) throw e; ultimo = e }
+  }
+  throw ultimo
+}
+
 const tempo = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
 const pulito = (t) => String(t || '').replace(/[*_~`]/g, '').trim()
 
@@ -75,7 +85,7 @@ async function cerca(query) {
   return salva({ id: v.id, title: v.title, uploader: v.uploader || v.channel, duration: v.duration, views: v.view_count })
 }
 
-global.asaSong = { cerca, precarica: typeof precarica === 'function' ? precarica : () => Promise.resolve() }
+global.asaSong = { cerca, precarica: () => Promise.resolve() }
 module.exports = [
   {
     nome: 'song',
@@ -103,7 +113,7 @@ module.exports = [
         '', '_scegli il formato qui sotto_',
       ].join('\n')
       const miniatura = `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg`
-if (s.durata <= MAX_AUDIO) precarica(s.id).catch(() => {})
+
       const comandi = { audio: `${prefisso}songdl audio ${s.id}`, video: `${prefisso}songdl video ${s.id}`, mp3: `${prefisso}songdl mp3 ${s.id}` }
       const citata = { quoted: m }
       const modi = {
@@ -163,7 +173,7 @@ if (s.durata <= MAX_AUDIO) precarica(s.id).catch(() => {})
         video: ['-f', 'best[ext=mp4]/best'],
       }[tipo]
       try {
-        await lancia('yt-dlp', ['--no-playlist', '--no-warnings', '--no-mtime', '-N', '4', '--socket-timeout', '15', ...opz, '-o', path.join(os.tmpdir(), base + '.%(ext)s'), 'https://www.youtube.com/watch?v=' + id], 300000)
+        await ytdlp(['--no-playlist', '--no-warnings', '--no-mtime', '-N', '4', '--socket-timeout', '15', ...opz, '-o', path.join(os.tmpdir(), base + '.%(ext)s'), 'https://www.youtube.com/watch?v=' + id], 300000)
         const trovato = fs.readdirSync(os.tmpdir()).find(f => f.startsWith(base) && !f.endsWith('.part'))
         if (!trovato) throw new Error('file non creato')
         const file = path.join(os.tmpdir(), trovato)

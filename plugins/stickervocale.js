@@ -7,7 +7,7 @@ const { execFile } = require('child_process')
 const { downloadMediaMessage, normalizeMessageContent, prepareWAMessageMedia, generateWAMessageFromContent } = require('@itsliaaa/baileys')
 
 const PACK = 'ASA-BOT'
-const AUTORE = 'BY ZENO'
+const AUTORE = 'BY ASA'
 const MASSIMO = 20
 const SCADENZA = 5 * 60 * 1000
 const attesa = new Map()
@@ -77,6 +77,7 @@ module.exports = {
   ancheInPrivato: true,
   messaggio: require('./_riconosci'),
   run: async ({ sock, m, jid, citato, reply, prefisso }) => {
+    for (const [k, v] of attesa) if (v.scade < Date.now()) attesa.delete(k)   // butto via i buffer scaduti
     if (!citato?.message) return reply(`Rispondi a uno sticker o a un vocale con ${prefisso}sv`)
     const x = normalizeMessageContent(citato.message) || {}
     const tipo = x.stickerMessage ? 'sticker' : x.audioMessage ? 'audio' : null

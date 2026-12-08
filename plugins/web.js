@@ -23,7 +23,7 @@ async function ipPubblico() {
 module.exports = [
   {
     cmd: ['web', 'dispositivo'], nome: 'web', categoria: 'strumenti', cooldown: 5000,
-    descrizione: 'Da che dispositivo scrivi e stato del bot (l\'IP lo vede solo il proprietario)',
+    desc: 'Da che dispositivo scrivi e stato del bot (l\'IP lo vede solo il proprietario)',
     async run(ctx) {
       const a = ctx.sock.asa
       const web = ctx.disp === 'web' || ctx.disp === 'desktop'

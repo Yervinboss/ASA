@@ -23,10 +23,21 @@ function trovaCategoria(t) {
 }
 
 // modo del menu: richiesto a mano > config > automatico in base al dispositivo
+function daFormato(ctx) {
+  const f = (config.ui && config.ui.formato || {})[ctx.disp]
+  const modo = f === 'template' ? 'bottoni' : f
+  if (MODI.includes(modo)) return modo
+  return ctx.disp === 'android' ? 'nativeflow' : config.menu.modoAltri
+}
+
 function scegliModo(ctx, forzato) {
   if (MODI.includes(forzato)) return forzato
-  if (config.menu.modo !== 'auto') return config.menu.modo
-  return ctx.disp === 'android' ? 'nativeflow' : config.menu.modoAltri
+  const mio = ctx.stato && ctx.stato.modi && ctx.stato.modi[numeroDi(ctx.chi)]
+  if (MODI.includes(mio)) return mio
+  let modo = config.menu.modo === 'auto' ? daFormato(ctx) : config.menu.modo
+  // la lista WhatsApp classica nei gruppi spesso non si vede: lì uso il formato del dispositivo
+  if (modo === 'lista' && ctx.gruppo) modo = daFormato(ctx) === 'lista' ? 'testo' : daFormato(ctx)
+  return modo
 }
 
 // ───────── testi ─────────

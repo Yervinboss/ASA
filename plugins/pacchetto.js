@@ -2,7 +2,7 @@
 // Pacchetti di sticker veri da Sticker.ly, senza ffmpeg e senza canvas
 
 const PACK = 'ASA-BOT'
-const AUTORE = 'BY ZENO'
+const AUTORE = 'BY ASA'
 
 const API = 'https://api.sticker.ly/v4/stickerPack/smartSearch'
 const HEADERS = {

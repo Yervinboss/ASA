@@ -1,31 +1,9 @@
-const { numeroDi } = require('../lib')
+const { titolo, riga, gotico, punisci, MAX_AVVISI } = require('./_comune')
 
-const MAX_AVVISI = 3
-
-// ───────── stile gotico † 𝔷𝔢𝔫𝔬 † ─────────
-const MAIU = { C: 'ℭ', H: 'ℌ', I: 'ℑ', R: 'ℜ', Z: 'ℨ' }
-function gotico(t) {
-  return [...String(t)].map(c => {
-    if (c >= 'a' && c <= 'z') return String.fromCodePoint(0x1D586 + c.charCodeAt(0) - 97)
-    if (c >= 'A' && c <= 'Z') return String.fromCodePoint(0x1D56C + c.charCodeAt(0) - 65)
-    return c
-  }).join('')
+const FRASI = {
+  espulsione: ['chi ignora la regola lascia il tempio', 'la porta e aperta solo in uscita', 'nessun perdono per chi non ascolta'],
+  avviso: ['ti ho visto, non ripeterlo', 'il prossimo passo e l ultimo', 'ricorda cosa e permesso'],
 }
-const g = (t) => t
-const titolo = (t) => `༺ ${gotico(t)} ༻`
-const riga = (k, v) => `† ${gotico(k)} » ${v}`
-const sorteggia = (a) => a[Math.floor(Math.random() * a.length)]
-
-const FRASI_ESPULSIONE = [
-  'chi ignora la regola lascia il tempio',
-  'la porta e aperta solo in uscita',
-  'nessun perdono per chi non ascolta',
-]
-const FRASI_AVVISO = [
-  'ti ho visto, non ripeterlo',
-  'il prossimo passo e l ultimo',
-  'ricorda cosa e permesso',
-]
 
 // link sempre permessi (domini e relativi sottodomini: vm.tiktok.com, m.youtube.com, ecc.)
 const PERMESSI = ['instagram.com', 'instagr.am', 'tiktok.com', 'youtube.com', 'youtu.be']
@@ -37,6 +15,9 @@ const TLD = [
   'live', 'ai', 'gl', 'be', 'ink', 'win', 'vip', 'pro', 'one', 'fun', 'page', 'bio', 'sh', 'ch', 'nl', 'pl',
   'br', 'in', 'cn', 'jp', 'tk', 'ml', 'ga', 'cf', 'gq', 'su', 'ua', 'tr', 'ro', 'gd', 'am', 'fm', 'st', 'cloud',
 ].join('|')
+
+// estensioni che in italiano capitano spesso dopo un punto scritto male: "ciao.Io", "vai.To"
+const AMBIGUE = ['io', 'to', 'me', 'it', 'in', 'am', 'st', 'be', 'one', 'pro', 'fun', 'top', 'win', 'live', 'page', 'link', 'site', 'co', 'us', 'ai']
 
 // 1) link con http:// https:// www.   2) domini "nudi" (esempio.com/qualcosa), esclusi gli indirizzi email
 const TROVA_LINK = new RegExp(
@@ -59,44 +40,18 @@ const permesso = (url) => {
   return PERMESSI.some(p => d === p || d.endsWith('.' + p))
 }
 
+// "ciao.Io" (maiuscola dopo il punto, estensione ambigua) è una frase scritta male, non un link
+function frasePunteggiata(u) {
+  if (/^(https?:\/\/|www\.)/i.test(u)) return false
+  const host = u.split(/[\/?#:]/)[0]
+  const tld = host.split('.').pop()
+  return /^[A-Z][a-z]*$/.test(tld) && AMBIGUE.includes(tld.toLowerCase())
+}
+
 // true se il testo contiene almeno un link NON permesso
 function haLinkVietato(testo) {
   const trovati = testo.match(TROVA_LINK) || []
-  return trovati.some(u => !permesso(u))
-}
-
-// elimina il messaggio e poi: kick = espulsione immediata, warn = avviso (al terzo viene espulso)
-async function punisci(ctx, modo, motivo) {
-  const { sock, jid, m, chi, impostazioni: imp } = ctx
-  const tag = '@' + numeroDi(chi)
-  await sock.sendMessage(jid, { delete: m.key }).catch(() => {})
-
-  const espelli = async (nota) => {
-    await sock.sendMessage(jid, {
-      text: [titolo('espulso'), '', tag, riga('motivo', motivo), ...(nota ? [riga('nota', nota)] : []), '', `† ${g(sorteggia(FRASI_ESPULSIONE))}`].join('\n'),
-      mentions: [chi],
-    })
-    await sock.groupParticipantsUpdate(jid, [chi], 'remove').catch(() => {})
-  }
-
-  if (modo === 'kick') return espelli()
-
-  imp.avvisi = imp.avvisi || {}
-  const n = numeroDi(chi)
-  imp.avvisi[n] = (imp.avvisi[n] || 0) + 1
-  const quanti = imp.avvisi[n]
-
-  if (quanti >= MAX_AVVISI) {
-    delete imp.avvisi[n]
-    ctx.salva()
-    return espelli('avvisi esauriti')
-  }
-
-  ctx.salva()
-  await sock.sendMessage(jid, {
-    text: [`༺ ${gotico('avviso')} ${quanti}/${MAX_AVVISI} ༻`, '', tag, riga('motivo', motivo), riga('restano', String(MAX_AVVISI - quanti)), '', `† ${g(sorteggia(FRASI_AVVISO))}`].join('\n'),
-    mentions: [chi],
-  })
+  return trovati.some(u => !frasePunteggiata(u) && !permesso(u))
 }
 
 module.exports = {
@@ -114,7 +69,7 @@ module.exports = {
     if (!haLinkVietato(ctx.testo || '')) return false
     const gr = await ctx.infoGruppo().catch(() => null)
     if (!gr || gr.eAdmin || !gr.botAdmin) return false
-    await punisci(ctx, conf.modo, 'link non permesso')
+    await punisci(ctx, conf.modo, 'link non permesso', FRASI)
     return true
   },
 
@@ -134,22 +89,17 @@ module.exports = {
       ctx.salva()
       const cosa = a === 'kick' ? 'espulsione immediata' : `${MAX_AVVISI} avvisi poi espulsione`
       return ctx.reply([
-        titolo('antilink'),
-        '',
-        riga('stato', 'attivo'),
-        riga('modo', a),
-        riga('sanzione', cosa),
+        titolo('antilink'), '',
+        riga('stato', 'attivo'), riga('modo', a), riga('sanzione', cosa),
         riga('permessi', 'instagram, tiktok, youtube'),
       ].join('\n'))
     }
 
     const testo = [
-      titolo('antilink'),
-      '',
+      titolo('antilink'), '',
       riga('stato', conf ? `attivo (${conf.modo})` : 'disattivato'),
       riga('permessi', 'instagram, tiktok, youtube'),
-      '',
-      `† ${g('scegli la sorte di chi porta altri link')}`,
+      '', '† scegli la sorte di chi porta altri link',
     ].join('\n')
     await ctx.nativo(testo, [
       { text: `༺ ${gotico('kick')} ༻`, id: `${prefisso}antilink kick` },

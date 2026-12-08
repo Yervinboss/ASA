@@ -26,7 +26,7 @@ const cfg = {
   ricaricaAuto: true,       // ricarica i plugin quando salvi un file
   watchdogMinuti: 0,        // riconnette se non arriva nulla per X minuti (0 = no)
   concorrenza: 8,           // quanti comandi in parallelo al massimo
-  timeoutComando: 60,       // secondi: un comando bloccato viene abbandonato (0 = no)
+  timeoutComando: 0,       // secondi: un comando bloccato viene abbandonato (0 = no)
   wakeLock: true,           // su Termux tiene sveglio il telefono (termux-wake-lock)
   heartbeatMinuti: 0,       // stampa una riga di stato ogni X minuti (0 = no)
   backupMinuti: 30,         // backup automatico di creds.json (0 = no)
@@ -591,6 +591,7 @@ async function avvia() {
       } else if (codice === DisconnectReason.connectionReplaced) {
         fermato = true
         log('avviso', 'Sessione aperta altrove: non mi riconnetto. Chiudi l\'altra istanza e riavvia.')
+        spegni('sessione aperta altrove').catch(() => {})
       } else {
         stats.riconnessioni++
         const attesa = codice === DisconnectReason.restartRequired ? 0 : Math.min(30000, 2000 * ++tentativi) + Math.floor(Math.random() * 500)
