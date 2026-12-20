@@ -384,8 +384,8 @@ async function gestisci(sock, m, plugins) {
   const ctx = { ...base, comando, args: resto ? resto.split(/\s+/) : [], testo: resto }
 
   if (await bloccaManutenzione(ctx)) return
+  if (await bloccaImpostazioni(ctx, plugin)) return   // prima di tutto: in modalità solo admin chi non è admin viene ignorato, senza risposte
   if (await bloccaPermessi(ctx, plugin)) return
-  if (await bloccaImpostazioni(ctx, plugin)) return
   if (await bloccaArgomenti(ctx, plugin)) return
   if (bloccaCooldown(ctx, plugin)) return
 

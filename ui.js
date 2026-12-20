@@ -34,10 +34,8 @@ function scegliModo(ctx, forzato) {
   if (MODI.includes(forzato)) return forzato
   const mio = ctx.stato && ctx.stato.modi && ctx.stato.modi[numeroDi(ctx.chi)]
   if (MODI.includes(mio)) return mio
-  let modo = config.menu.modo === 'auto' ? daFormato(ctx) : config.menu.modo
-  // la lista WhatsApp classica nei gruppi spesso non si vede: lì uso il formato del dispositivo
-  if (modo === 'lista' && ctx.gruppo) modo = daFormato(ctx) === 'lista' ? 'testo' : daFormato(ctx)
-  return modo
+  if (config.menu.modo !== 'auto') return config.menu.modo
+  return daFormato(ctx)
 }
 
 // ───────── testi ─────────
