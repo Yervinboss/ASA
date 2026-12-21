@@ -84,7 +84,16 @@ module.exports = {
       return reply('✅ Foto del gruppo aggiornata.')
     }
 
-    if (cosa === 'mute' || cosa === 'unmute') {
+    // .set sposa testo <scritta>  ->  cambia la scritta della card del matrimonio
+    if (cosa === 'sposa' && (args[1] || '').toLowerCase() === 'testo') {
+      const scritta = args.slice(2).join(' ').trim()
+      if (scritta) stato.sposaTesto = scritta
+      else delete stato.sposaTesto
+      salva()
+      return reply(scritta ? `✅ Scritta della card aggiornata: ${scritta}` : '✅ Scritta della card ripristinata.')
+    }
+
+    if (cosa === 'mute' || cosa === 'unmute' || cosa === 'sposa') {
       const file = path.resolve(__dirname, '..', 'immagini', cosa + '.jpg')
       // .set mute reset  ->  torna al simbolo disegnato dal bot
       if ((args[1] || '').toLowerCase() === 'reset') {
@@ -114,6 +123,6 @@ module.exports = {
       return reply(`✅ Immagine della card aggiornata. Prova con ${prefisso}${cosa} @utente`)
     }
 
-    return reply(`Cosa vuoi impostare? Per ora: ${prefisso}set bacio, ${prefisso}set gruppo, ${prefisso}set mute, ${prefisso}set unmute`)
+    return reply(`Cosa vuoi impostare? Per ora: ${prefisso}set bacio, ${prefisso}set gruppo, ${prefisso}set mute, ${prefisso}set unmute, ${prefisso}set sposa`)
   },
 }

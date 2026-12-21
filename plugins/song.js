@@ -114,31 +114,32 @@ module.exports = [
       ].join('\n')
       const miniatura = `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg`
 
-      const comandi = { audio: `${prefisso}songdl audio ${s.id}`, video: `${prefisso}songdl video ${s.id}`, mp3: `${prefisso}songdl mp3 ${s.id}` }
+      const comandi = { audio: `${prefisso}songdl audio ${s.id}`, video: `${prefisso}songdl video ${s.id}`, mp3: `${prefisso}songdl mp3 ${s.id}`, apl: `${prefisso}pl add https://www.youtube.com/watch?v=${s.id}` }
       const citata = { quoted: m }
+      const regS = (x) => { if (x?.key?.id) { (global.asaBrani ||= new Map()).set(x.key.id, [{ id: s.id, titolo: s.titolo, artista: s.artista, durata: s.durata }]); if (global.asaBrani.size > 200) global.asaBrani.delete(global.asaBrani.keys().next().value) } return x }
       const modi = {
         bottoni: () => sock.sendMessage(jid, { senzaCanale: true, image: { url: miniatura }, caption: testo, footer: firma,
-          buttons: [{ text: '🎧 Audio', id: comandi.audio }, { text: '🎬 Video', id: comandi.video }, { text: '📁 MP3', id: comandi.mp3 }] }, citata),
+          buttons: [{ text: '🎧 Audio', id: comandi.audio }, { text: '🎬 Video', id: comandi.video }, { text: '➕ PL', id: comandi.apl }] }, citata),
         lista: async () => {
-          await sock.sendMessage(jid, { senzaCanale: true, image: { url: miniatura }, caption: testo }, citata)
+          regS(await sock.sendMessage(jid, { senzaCanale: true, image: { url: miniatura }, caption: testo }, citata))
           return sock.sendMessage(jid, { senzaCanale: true, text: 'Scegli il formato 👇', footer: firma, title: '🎵 Download', buttonText: '⬇️ Formato',
             sections: [{ title: 'Formati', rows: [
               { title: '🎧 Audio', description: 'Come vocale', rowId: comandi.audio },
               { title: '🎬 Video', description: 'Video MP4', rowId: comandi.video },
-              { title: '📁 MP3', description: 'Come file MP3', rowId: comandi.mp3 },
+              { title: '➕ PL', description: 'Aggiungi alla playlist', rowId: comandi.apl },
             ] }] }, citata)
         },
         numero: async () => {
-          await sock.sendMessage(jid, { senzaCanale: true, image: { url: miniatura }, caption: testo }, citata)
+          regS(await sock.sendMessage(jid, { senzaCanale: true, image: { url: miniatura }, caption: testo }, citata))
           return ctx.menu('🎵 DOWNLOAD', [
             { testo: '🎧 Audio', comando: 'songdl audio ' + s.id },
             { testo: '🎬 Video', comando: 'songdl video ' + s.id },
-            { testo: '📁 MP3', comando: 'songdl mp3 ' + s.id },
+            { testo: '➕ PL', comando: 'pl add https://www.youtube.com/watch?v=' + s.id },
           ])
         },
       }
       for (const nome of [MODO, ...['bottoni', 'lista', 'numero'].filter(x => x !== MODO)]) {
-        try { await modi[nome](); return } catch (e) { console.log('song invio con', nome, 'fallito ->', e.message) }
+        try { regS(await modi[nome]()); return } catch (e) { console.log('song invio con', nome, 'fallito ->', e.message) }
       }
       await ctx.reply(testo + `\n\nScrivi ${prefisso}songdl audio|video|mp3 ${s.id}`)
     },

@@ -77,6 +77,7 @@ module.exports = {
         ...(r.genere ? [riga('genere', r.genere)] : []),
         '', '_premi il pulsante per ascoltarla_',
       ].join('\n')
+      const regShz = (x) => { if (x?.key?.id) { (global.asaBrani ||= new Map()).set(x.key.id, [{ titolo: r.titolo, artista: r.artista, durata: 0 }]); if (global.asaBrani.size > 200) global.asaBrani.delete(global.asaBrani.keys().next().value) } return x }
       let cmdScarica = `${prefisso}song ${r.artista} ${r.titolo}`
 let cmdMp3 = null
       try {
@@ -87,8 +88,8 @@ cmdMp3 = `${prefisso}songdl mp3 ${s.id}`
       } catch (e) { console.log('shazam ricerca ->', e.message) }
       if (r.copertina) {
         try {
-          return await sock.sendMessage(jid, { senzaCanale: true, image: { url: r.copertina }, caption: testo, footer: firma,
-            buttons: [{ text: '🎧 Scarica e ascolta', id: cmdScarica }, ...(cmdMp3 ? [{ text: '📁 MP3', id: cmdMp3 }] : [])] }, { quoted: m })
+          return regShz(await sock.sendMessage(jid, { senzaCanale: true, image: { url: r.copertina }, caption: testo, footer: firma,
+            buttons: [{ text: '🎧 Scarica e ascolta', id: cmdScarica }, ...(cmdMp3 ? [{ text: '📁 MP3', id: cmdMp3 }] : [])] }, { quoted: m }))
         } catch (e) { console.log('shazam invio fallito ->', e.message) }
       }
       await ctx.reply(testo + `\n\nScrivi ${cmdScarica}`)

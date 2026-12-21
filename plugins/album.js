@@ -105,11 +105,13 @@ module.exports = [
         ...(alb.duration ? [riga('durata', tempo(alb.duration))] : []),
       ].join('\n')
       const copertina = alb.cover_xl || alb.cover_big || alb.cover_medium
+      const schedaBrani = brani.map(t => ({ titolo: pulito(t.title_short || t.title), artista: pulito(t.artist && t.artist.name) || artistaAlbum, durata: t.duration || 0 }))
+      const reg = (x) => { if (x?.key?.id) { (global.asaBrani ||= new Map()).set(x.key.id, schedaBrani); if (global.asaBrani.size > 200) global.asaBrani.delete(global.asaBrani.keys().next().value) } return x }
       const citata = { quoted: m }
       try {
         if (!copertina) throw new Error('nessuna copertina')
-        await sock.sendMessage(jid, { senzaCanale: true, image: { url: copertina }, caption: testo }, citata)
-      } catch (e) { await ctx.reply(testo) }
+        reg(await sock.sendMessage(jid, { senzaCanale: true, image: { url: copertina }, caption: testo }, citata))
+      } catch (e) { reg(await ctx.reply(testo)) }
 
       const voci = brani.map((t, i) => {
         const artista = pulito(t.artist && t.artist.name) || artistaAlbum
@@ -128,7 +130,7 @@ module.exports = [
         })
       }
       try {
-        await sock.sendMessage(jid, { senzaCanale: true, text: 'Scegli un brano 👇', footer: firma, title: '💿 ' + pulito(alb.title).slice(0, 40), buttonText: '🎵 Brani', sections: sezioni }, citata)
+        reg(await sock.sendMessage(jid, { senzaCanale: true, text: 'Scegli un brano 👇', footer: firma, title: '💿 ' + pulito(alb.title).slice(0, 40), buttonText: '🎵 Brani', sections: sezioni }, citata))
       } catch (e) {
         console.log('album lista fallita ->', e.message)
         await ctx.menu('💿 BRANI', voci.map(v => ({ testo: v.titolo, comando: v.comando.replace(prefisso, '') })))
