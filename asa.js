@@ -313,6 +313,7 @@ function elabora(sock, m) {
   if (doppione(m.key.id)) { stats.scartati++; return }
   if (cfg.leggi) sock.readMessages([m.key]).catch(() => {})
   if (flood(m)) return
+  if (PREFISSI.some(p => testoDi(m).trim().startsWith(p)) && require('./lib/esilio').esiliato(m)) return
   esegui(async () => {
     const t = Date.now()
     try {
@@ -612,6 +613,7 @@ async function avvia() {
       const chat = m.key.remoteJid || ''
       if (chat === 'status@broadcast' || chat.endsWith('@newsletter')) continue
       if (cfg.ignoraVecchi && Date.now() / 1000 - tempoDi(m) > cfg.ignoraVecchi) continue
+      require('./bestemmie').conta(sock, m).catch(e => console.log('bestemmie ->', e.message))
       elabora(sock, m)
     }
   })

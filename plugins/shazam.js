@@ -32,7 +32,7 @@ module.exports = {
   desc: 'Riconosce una canzone da un audio o un video',
   uso: '(rispondi a un audio o video)',
   cmd: ['shazam'],
-  timeout: 90000,
+  timeout: 180000,
   run: async (ctx) => {
     const { sock, m, jid, citato, prefisso } = ctx
     let bersaglio = m
@@ -61,9 +61,14 @@ module.exports = {
     try {
       const buffer = daDisco ? fs.readFileSync(daDisco) : await downloadMediaMessage(bersaglio, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage })
       fs.writeFileSync(entrata, buffer)
-      await lancia('ffmpeg', ['-y', '-i', entrata, '-vn', '-t', '15', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav])
-      const out = await lancia('env', [LDP, 'python', path.join(__dirname, '..', 'shazam.py'), wav])
-      const r = JSON.parse(out.trim().split('\n').pop())
+      let r = { ok: false }
+      for (const da of ['0', '15', '35']) {
+        await lancia('ffmpeg', ['-y', '-ss', da, '-i', entrata, '-vn', '-t', '15', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav])
+        if (da !== '0' && fs.statSync(wav).size < 100000) break
+        const out = await lancia('env', [LDP, 'python', path.join(__dirname, '..', 'shazam.py'), wav])
+        r = JSON.parse(out.trim().split('\n').pop())
+        if (r.ok) break
+      }
       if (!r.ok) {
         if (r.errore) console.log('shazam ->', r.errore)
         return ctx.reply('Non sono riuscito a riconoscere la canzone. Prova con un pezzo più lungo e con meno rumore.')
@@ -74,7 +79,6 @@ module.exports = {
         riga('artista', r.artista),
         ...(r.album ? [riga('album', r.album)] : []),
         ...(r.anno ? [riga('anno', r.anno)] : []),
-        ...(r.genere ? [riga('genere', r.genere)] : []),
         '', '_premi il pulsante per ascoltarla_',
       ].join('\n')
       const regShz = (x) => { if (x?.key?.id) { (global.asaBrani ||= new Map()).set(x.key.id, [{ titolo: r.titolo, artista: r.artista, durata: 0 }]); if (global.asaBrani.size > 200) global.asaBrani.delete(global.asaBrani.keys().next().value) } return x }
@@ -89,7 +93,7 @@ cmdMp3 = `${prefisso}songdl mp3 ${s.id}`
       if (r.copertina) {
         try {
           return regShz(await sock.sendMessage(jid, { senzaCanale: true, image: { url: r.copertina }, caption: testo, footer: firma,
-            buttons: [{ text: '🎧 Scarica e ascolta', id: cmdScarica }, ...(cmdMp3 ? [{ text: '📁 MP3', id: cmdMp3 }] : [])] }, { quoted: m }))
+            buttons: [{ text: '🎧 Audio', id: cmdScarica }, { text: '📝 Testo', id: `${prefisso}testo ${r.artista} ${r.titolo}` }, ...(cmdMp3 ? [{ text: '📁 MP3', id: cmdMp3 }] : [])] }, { quoted: m }))
         } catch (e) { console.log('shazam invio fallito ->', e.message) }
       }
       await ctx.reply(testo + `\n\nScrivi ${cmdScarica}`)

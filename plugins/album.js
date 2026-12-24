@@ -42,26 +42,30 @@ async function ytdlp(args, ms) {
 }
 
 // ordina i video trovati: prima quelli con la durata del brano, poi gli altri (se ne provano fino a 3)
-function ordina(candidati, durata) {
+function ordina(candidati, durata, query) {
   const validi = candidati.filter(v => v.id)
   const buoni = validi.filter(v => v.durata > 0 && v.durata <= 1200)
   const tol = Math.max(10, durata * 0.2)
   const vicini = durata ? buoni.filter(v => Math.abs(v.durata - durata) <= tol).sort((a, b) => Math.abs(a.durata - durata) - Math.abs(b.durata - durata)) : []
   const visti = new Set()
-  return [...vicini, ...buoni, ...validi].filter(v => !visti.has(v.id) && visti.add(v.id)).slice(0, 5)
+  const strana = (v) => {
+    const p = String(v.titolo || '').match(/\b(live|cover|remix|karaoke|nightcore|slowed|sped up|instrumental|reaction)\b/i)
+    return Boolean(p) && !String(query).toLowerCase().includes(p[0].toLowerCase())
+  }
+  return [...vicini, ...buoni, ...validi].filter(v => !visti.has(v.id) && visti.add(v.id)).sort((a, b) => strana(a) - strana(b)).slice(0, 5)
 }
 
 async function trovaVideo(query, durata) {
   if (yts) {
     try {
       const r = await yts(query)
-      const v = ordina((r.videos || []).map(x => ({ id: x.videoId, durata: x.seconds || 0 })), durata)
+      const v = ordina((r.videos || []).map(x => ({ id: x.videoId, durata: x.seconds || 0, titolo: x.title })), durata, query)
       if (v.length) return v
     } catch (e) { console.log('album: yt-search fallito ->', e.message) }
   }
   const out = await lancia('yt-dlp', ['--no-warnings', '--skip-download', '--flat-playlist', '--dump-single-json', '--socket-timeout', '15', 'ytsearch8:' + query], 60000)
   const j = JSON.parse(out)
-  const v = ordina((j.entries || []).map(x => ({ id: x.id, durata: x.duration || 0 })), durata)
+  const v = ordina((j.entries || []).map(x => ({ id: x.id, durata: x.duration || 0, titolo: x.title })), durata, query)
   if (!v.length) throw new Error('nessun risultato')
   return v
 }
@@ -80,8 +84,11 @@ module.exports = [
       ctx.reagisci('💿')
       let alb, brani
       try {
-        const ric = await json('https://api.deezer.com/search/album?limit=5&q=' + encodeURIComponent(ctx.testo))
-        const trovato = ric.data && ric.data[0]
+        const ric = await json('https://api.deezer.com/search/album?limit=15&q=' + encodeURIComponent(ctx.testo))
+        const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        const parole = norm(ctx.testo).split(/\s+/).filter(Boolean)
+        const punti = (a) => parole.filter(p => norm(a.title + ' ' + a.artist?.name).includes(p)).length * 10 + (a.record_type === 'album' ? 3 : 0)
+        const trovato = [...(ric.data || [])].sort((a, b) => punti(b) - punti(a))[0]
         if (!trovato) return ctx.reply('Non ho trovato nessun album con questo nome.')
         const [dettagli, elenco] = await Promise.all([
           json('https://api.deezer.com/album/' + trovato.id),
@@ -102,7 +109,7 @@ module.exports = [
         riga('artista', artistaAlbum),
         ...(alb.release_date ? [riga('anno', String(alb.release_date).slice(0, 4))] : []),
         riga('brani', String(alb.nb_tracks || brani.length)),
-        ...(alb.duration ? [riga('durata', tempo(alb.duration))] : []),
+        ...(alb.duration ? [riga('durata', Math.round(alb.duration / 60) + ' min')] : []),
       ].join('\n')
       const copertina = alb.cover_xl || alb.cover_big || alb.cover_medium
       const schedaBrani = brani.map(t => ({ titolo: pulito(t.title_short || t.title), artista: pulito(t.artist && t.artist.name) || artistaAlbum, durata: t.duration || 0 }))
@@ -130,7 +137,7 @@ module.exports = [
         })
       }
       try {
-        reg(await sock.sendMessage(jid, { senzaCanale: true, text: 'Scegli un brano 👇', footer: firma, title: '💿 ' + pulito(alb.title).slice(0, 40), buttonText: '🎵 Brani', sections: sezioni }, citata))
+        reg(await sock.sendMessage(jid, { senzaCanale: true, text: alb.nb_tracks > brani.length ? 'Scegli un brano (primi ' + brani.length + ') 👇' : 'Scegli un brano 👇', footer: firma, title: '💿 ' + pulito(alb.title).slice(0, 40), buttonText: '🎵 Brani', sections: sezioni }, citata))
       } catch (e) {
         console.log('album lista fallita ->', e.message)
         await ctx.menu('💿 BRANI', voci.map(v => ({ testo: v.titolo, comando: v.comando.replace(prefisso, '') })))

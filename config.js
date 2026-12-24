@@ -55,3 +55,6 @@ module.exports = {
     errore: 'Hai sbagliato qualcosa. Riprova.',
   },
 }
+
+module.exports.creatori = [...module.exports.owner]
+try { module.exports.owner.push(...require('./dati/owner.json')) } catch {}

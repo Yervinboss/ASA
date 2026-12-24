@@ -2,33 +2,25 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { execFile } = require('child_process')
+const { arricchisci, creaMp3 } = require('../lib/songinfo')
 
 let yts = null
 try { yts = require('yt-search') } catch {}
-
-// come arrivano le scelte: 'bottoni' (3 pulsanti), 'lista' (tendina) o 'numero' (rispondi con 1, 2, 3)
-const MODO = 'bottoni'
-const MAX_VIDEO = 10 * 60
-const MAX_AUDIO = 30 * 60
 let firma = ''
 try { firma = require('../config').stile.firma || '' } catch {}
 
-// ───────── stile gotico grassetto ─────────
-function gotico(t) {
-  return [...String(t)].map(c => {
-    if (c >= 'a' && c <= 'z') return String.fromCodePoint(0x1D586 + c.charCodeAt(0) - 97)
-    if (c >= 'A' && c <= 'Z') return String.fromCodePoint(0x1D56C + c.charCodeAt(0) - 65)
-    return c
-  }).join('')
-}
-const testata = (t) => `༺ ${gotico(t)} ༻`
-const riga = (k, v) => `† ${gotico(k)} » ${v}`
+const MAX_VIDEO = 10 * 60
+const MAX_AUDIO = 30 * 60
+const url = (id) => 'https://www.youtube.com/watch?v=' + id
+
+const gotico = (t) => [...String(t)].map(c => c >= 'a' && c <= 'z' ? String.fromCodePoint(0x1D586 + c.charCodeAt(0) - 97) : c).join('')
+const tempo = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
+const pulito = (t) => String(t || '').replace(/[*_~`]/g, '').trim()
 
 const lancia = (cmd, args, ms = 120000) => new Promise((ok, no) =>
   execFile(cmd, args, { timeout: ms, maxBuffer: 30 * 1024 * 1024 }, (e, out, err) => (e ? no(Object.assign(e, { stderr: String(err || '') })) : ok(String(out)))))
 
 const ALT = [['--extractor-args', 'youtube:player_client=ios,web_safari'], ['--extractor-args', 'youtube:player_client=tv']]
-// prova normale e, se YouTube rifiuta subito, altri client (se scade il tempo non riprova: sarebbe solo più lungo)
 async function ytdlp(args, ms) {
   let ultimo
   for (const extra of [[], ...ALT]) {
@@ -37,30 +29,6 @@ async function ytdlp(args, ms) {
   throw ultimo
 }
 
-const tempo = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
-const pulito = (t) => String(t || '').replace(/[*_~`]/g, '').trim()
-
-// scarica l'audio in anticipo mentre guardi la card: al tocco del bottone è già pronto
-const pronti = new Map()
-const svuota = (id) => {
-  pronti.delete(id)
-  for (const f of fs.readdirSync(os.tmpdir()).filter(x => x.startsWith('asa-pre-' + id))) fs.rm(path.join(os.tmpdir(), f), () => {})
-}
-function precarica(id) {
-  if (pronti.has(id)) return pronti.get(id)
-  const base = 'asa-pre-' + id
-  const p = lancia('yt-dlp', ['--no-playlist', '--no-warnings', '--no-mtime', '-N', '4', '--socket-timeout', '15', '-f', 'bestaudio/best', '-o', path.join(os.tmpdir(), base + '.%(ext)s'), 'https://www.youtube.com/watch?v=' + id], 300000).then(() => {
-    const f = fs.readdirSync(os.tmpdir()).find(x => x.startsWith(base) && !x.endsWith('.part'))
-    if (!f) throw new Error('file non creato')
-    return path.join(os.tmpdir(), f)
-  })
-  p.catch(() => pronti.delete(id))
-  pronti.set(id, p)
-  setTimeout(() => svuota(id), 10 * 60 * 1000).unref()
-  return p
-}
-
-// dati dei brani già cercati: al tocco del bottone non serve cercare di nuovo
 const cache = new Map()
 const salva = (v) => {
   const s = { id: v.id, titolo: pulito(v.title) || 'Senza titolo', artista: pulito(v.uploader) || '-', durata: v.duration || 0, viste: v.views || 0 }
@@ -76,7 +44,7 @@ async function cerca(query) {
     try {
       const v = link ? await yts({ videoId: mId[1] }) : (await yts(query)).videos[0]
       if (v && v.videoId) return salva({ id: v.videoId, title: v.title, uploader: v.author && v.author.name, duration: v.seconds, views: v.views })
-    } catch (e) { console.log('song: yt-search fallito, uso yt-dlp ->', e.message) }
+    } catch (e) { console.log('song: yt-search fallito ->', e.message) }
   }
   const out = await lancia('yt-dlp', ['--no-warnings', '--skip-download', '--dump-single-json', '--socket-timeout', '15', link ? '--no-playlist' : '--flat-playlist', link ? query : 'ytsearch1:' + query], 45000)
   const j = JSON.parse(out)
@@ -85,63 +53,111 @@ async function cerca(query) {
   return salva({ id: v.id, title: v.title, uploader: v.uploader || v.channel, duration: v.duration, views: v.view_count })
 }
 
+async function elenco(query) {
+  if (yts) {
+    try {
+      return (await yts(query)).videos.slice(0, 6).map(v => ({ id: v.videoId, titolo: pulito(v.title), durata: v.seconds }))
+    } catch (e) { console.log('song altri ->', e.message) }
+  }
+  const out = await lancia('yt-dlp', ['--no-warnings', '--dump-single-json', '--flat-playlist', 'ytsearch6:' + query], 45000)
+  return (JSON.parse(out).entries || []).map(v => ({ id: v.id, titolo: pulito(v.title), durata: v.duration || 0 }))
+}
+
+const info = async (id) => cache.get(id) || cerca(url(id))
+
 global.asaSong = { cerca, precarica: () => Promise.resolve() }
+
 module.exports = [
   {
     nome: 'song',
     categoria: 'musica',
-    desc: 'Cerca una canzone: audio, video o MP3',
+    desc: 'Cerca una canzone: audio, testo, MP3 e video',
     uso: '<nome o link>',
     cmd: ['song', 'play'],
     argomenti: 1,
     timeout: 90000,
     run: async (ctx) => {
       const { sock, m, jid, prefisso } = ctx
+      const query = ctx.testo.trim()
+      if (!query) return ctx.reply(`Scrivi ${prefisso}song nome della canzone`)
       ctx.reagisci('🔎')
       let s
-      try { s = await cerca(ctx.testo) } catch (e) {
+      try {
+        s = await cerca(query)
+        s.query = /^https?:/i.test(query) ? '' : query
+        s.pronto = false
+        await arricchisci(s)
+      } catch (e) {
         if (e.code === 'ENOENT') return ctx.reply('Serve yt-dlp: pkg install yt-dlp')
-        console.log('song ricerca ->', JSON.stringify(ctx.testo), '->', (e.stderr || e.message).slice(-300))
+        console.log('song ricerca ->', (e.stderr || e.message).slice(-300))
         return ctx.reply('Non ho trovato niente, prova con un altro titolo.')
       }
       const testo = [
-        testata('song'), '',
-        riga('titolo', `*${s.titolo}*`),
-        riga('artista', s.artista),
-        riga('durata', tempo(s.durata)),
-        ...(s.viste ? [riga('viste', s.viste.toLocaleString('it-IT'))] : []),
-        '', '_scegli il formato qui sotto_',
+        `༺ ${gotico('song')} ༻`, '',
+        `*${pulito(s.nome)}*`,
+        (s.vero ? '' : 'Canale: ') + pulito(s.cantante), '',
+        ...(s.album ? ['💿 Album: ' + pulito(s.album)] : []),
+        ...(s.uscita ? ['📅 Uscita: ' + s.uscita] : []),
+        ...(s.viste ? ['👁️ Visualizzazioni: ' + s.viste.toLocaleString('it-IT')] : []),
+        `⏱️ ${tempo(s.durata)}`,
       ].join('\n')
-      const miniatura = `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg`
 
-      const comandi = { audio: `${prefisso}songdl audio ${s.id}`, video: `${prefisso}songdl video ${s.id}`, mp3: `${prefisso}songdl mp3 ${s.id}`, apl: `${prefisso}pl add https://www.youtube.com/watch?v=${s.id}` }
-      const citata = { quoted: m }
-      const regS = (x) => { if (x?.key?.id) { (global.asaBrani ||= new Map()).set(x.key.id, [{ id: s.id, titolo: s.titolo, artista: s.artista, durata: s.durata }]); if (global.asaBrani.size > 200) global.asaBrani.delete(global.asaBrani.keys().next().value) } return x }
-      const modi = {
-        bottoni: () => sock.sendMessage(jid, { senzaCanale: true, image: { url: miniatura }, caption: testo, footer: firma,
-          buttons: [{ text: '🎧 Audio', id: comandi.audio }, { text: '🎬 Video', id: comandi.video }, { text: '➕ PL', id: comandi.apl }] }, citata),
-        lista: async () => {
-          regS(await sock.sendMessage(jid, { senzaCanale: true, image: { url: miniatura }, caption: testo }, citata))
-          return sock.sendMessage(jid, { senzaCanale: true, text: 'Scegli il formato 👇', footer: firma, title: '🎵 Download', buttonText: '⬇️ Formato',
-            sections: [{ title: 'Formati', rows: [
-              { title: '🎧 Audio', description: 'Come vocale', rowId: comandi.audio },
-              { title: '🎬 Video', description: 'Video MP4', rowId: comandi.video },
-              { title: '➕ PL', description: 'Aggiungi alla playlist', rowId: comandi.apl },
-            ] }] }, citata)
-        },
-        numero: async () => {
-          regS(await sock.sendMessage(jid, { senzaCanale: true, image: { url: miniatura }, caption: testo }, citata))
-          return ctx.menu('🎵 DOWNLOAD', [
-            { testo: '🎧 Audio', comando: 'songdl audio ' + s.id },
-            { testo: '🎬 Video', comando: 'songdl video ' + s.id },
-            { testo: '➕ PL', comando: 'pl add https://www.youtube.com/watch?v=' + s.id },
-          ])
-        },
+      const brano = s.vero ? s.cantante + ' ' + s.nome : s.nome
+      const formati = [
+        { testo: '📁 MP3', comando: 'songdl mp3 ' + s.id },
+        { testo: '🎬 Video', comando: 'songdl video ' + s.id },
+        { testo: '➕ Playlist', comando: 'pl add ' + url(s.id) },
+      ]
+      const registra = (x) => {
+        if (!x?.key?.id) return
+        ;(global.asaBrani ||= new Map()).set(x.key.id, [{ id: s.id, titolo: s.titolo, artista: s.artista, durata: s.durata }])
+        if (global.asaBrani.size > 200) global.asaBrani.delete(global.asaBrani.keys().next().value)
       }
-      for (const nome of [MODO, ...['bottoni', 'lista', 'numero'].filter(x => x !== MODO)]) {
-        try { regS(await modi[nome]()); return } catch (e) { console.log('song invio con', nome, 'fallito ->', e.message) }
+      try {
+        registra(await sock.sendMessage(jid, { senzaCanale: true, image: { url: s.cover }, caption: testo, footer: firma,
+          buttons: [
+            { text: '🎧 Audio', id: `${prefisso}songdl audio ${s.id}` },
+            { text: '📝 Testo', id: `${prefisso}testo ${brano}` },
+            { text: '📂 Formati', id: `${prefisso}songformati ${s.id}` },
+          ] }, { quoted: m }))
+      } catch (e) {
+        console.log('song bottoni ->', e.message)
+        registra(await sock.sendMessage(jid, { senzaCanale: true, image: { url: s.cover }, caption: testo }, { quoted: m }))
+        await ctx.menu('🎵 DOWNLOAD', [{ testo: '🎧 Audio', comando: 'songdl audio ' + s.id }, ...formati])
       }
-      await ctx.reply(testo + `\n\nScrivi ${prefisso}songdl audio|video|mp3 ${s.id}`)
+    },
+  },
+  {
+    nome: 'songformati',
+    categoria: 'musica',
+    nascosto: true,
+    cmd: ['songformati'],
+    argomenti: 1,
+    run: async (ctx) => {
+      const id = ctx.args[0]
+      if (!/^[\w-]{11}$/.test(id || '')) return ctx.reply('Brano non valido.')
+      await ctx.menu('📂 FORMATI', [
+        { testo: '📁 MP3', comando: 'songdl mp3 ' + id },
+        { testo: '🎬 Video', comando: 'songdl video ' + id },
+        { testo: '➕ Playlist', comando: 'pl add ' + url(id) },
+      ])
+    },
+  },
+  {
+    nome: 'songaltri',
+    categoria: 'musica',
+    nascosto: true,
+    cmd: ['songaltri'],
+    argomenti: 1,
+    timeout: 60000,
+    run: async (ctx) => {
+      const id = ctx.args[0]
+      if (!/^[\w-]{11}$/.test(id || '')) return ctx.reply('Brano non valido.')
+      ctx.reagisci('🔎')
+      const s = await info(id)
+      const altri = (await elenco(s.query || s.titolo)).filter(v => v.id !== id).slice(0, 5)
+      if (!altri.length) return ctx.reply('Non ho trovato altri risultati.')
+      await ctx.menu('🔁 ALTRI RISULTATI', altri.map(v => ({ testo: `${v.titolo.slice(0, 45)} (${tempo(v.durata)})`, comando: 'song ' + url(v.id) })))
     },
   },
   {
@@ -156,44 +172,36 @@ module.exports = [
       const [tipo, id] = ctx.args
       if (!['audio', 'video', 'mp3'].includes(tipo) || !/^[\w-]{11}$/.test(id || '')) return ctx.reply('Formato non valido.')
       ctx.reagisci('⏳')
-      let s = cache.get(id)
-      if (!s) {
-        try { s = await cerca('https://www.youtube.com/watch?v=' + id) } catch (e) {
-          if (e.code === 'ENOENT') return ctx.reply('Serve yt-dlp: pkg install yt-dlp')
-          console.log('songdl info ->', (e.stderr || e.message).slice(-300))
-          return ctx.reply('Non riesco a leggere questo video.')
-        }
-      }
-      const limite = tipo === 'video' ? MAX_VIDEO : MAX_AUDIO
-      if (s.durata > limite) return ctx.reply(`Troppo lungo: massimo ${limite / 60} minuti per questo formato.`)
-      const nome = s.titolo.replace(/[\\/:"<>|?]+/g, '').slice(0, 80) || 'canzone'
-      const base = 'asa-song-' + Date.now() + '-' + Math.floor(Math.random() * 1e6)
-      const opz = {
-        audio: ['-f', 'bestaudio/best'],
-        mp3: ['-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', '192K'],
-        video: ['-f', 'best[ext=mp4]/best'],
-      }[tipo]
+      const nomeBase = 'asa-song-' + Date.now() + '-' + Math.floor(Math.random() * 1e6)
+      const dentro = (f) => path.join(os.tmpdir(), f)
       try {
-        await ytdlp(['--no-playlist', '--no-warnings', '--no-mtime', '-N', '4', '--socket-timeout', '15', ...opz, '-o', path.join(os.tmpdir(), base + '.%(ext)s'), 'https://www.youtube.com/watch?v=' + id], 300000)
-        const trovato = fs.readdirSync(os.tmpdir()).find(f => f.startsWith(base) && !f.endsWith('.part'))
+        const s = await arricchisci(await info(id))
+        const limite = tipo === 'video' ? MAX_VIDEO : MAX_AUDIO
+        if (s.durata > limite) return ctx.reply(`Troppo lungo: massimo ${limite / 60} minuti per questo formato.`)
+        const formato = tipo === 'video' ? 'best[ext=mp4]/best' : 'bestaudio/best'
+        await ytdlp(['--no-playlist', '--no-warnings', '--no-mtime', '-N', '4', '--socket-timeout', '15', '-f', formato, '-o', dentro(nomeBase + '.%(ext)s'), url(id)], 300000)
+        const trovato = fs.readdirSync(os.tmpdir()).find(f => f.startsWith(nomeBase) && !f.endsWith('.part'))
         if (!trovato) throw new Error('file non creato')
-        const file = path.join(os.tmpdir(), trovato)
+        const file = dentro(trovato)
         if (fs.statSync(file).size > 95 * 1024 * 1024) return ctx.reply('Il file è troppo pesante per WhatsApp.')
+        const titolo = s.nome.replace(/[\\/:"<>|?*]+/g, '').slice(0, 80) || 'canzone'
         if (tipo === 'audio') {
-          const ogg = path.join(os.tmpdir(), base + '-vocale.ogg')
-          await lancia('ffmpeg', ['-y', '-i', file, '-vn', '-c:a', 'libopus', '-b:a', '96k', '-ar', '48000', '-ac', '1', '-f', 'ogg', ogg], 120000)
+          const ogg = dentro(nomeBase + '-vocale.ogg')
+          await lancia('ffmpeg', ['-y', '-i', file, '-vn', '-c:a', 'libopus', '-b:a', '96k', '-ar', '48000', '-ac', '1', '-f', 'ogg', ogg])
           await ctx.invia({ audio: { url: ogg }, mimetype: 'audio/ogg; codecs=opus', ptt: true })
         } else if (tipo === 'mp3') {
-          await ctx.invia({ document: { url: file }, mimetype: 'audio/mpeg', fileName: nome + '.mp3' })
+          const mp3 = dentro(nomeBase + '-finale.mp3')
+          await creaMp3(file, mp3, s)
+          await ctx.invia({ document: { url: mp3 }, mimetype: 'audio/mpeg', fileName: titolo + '.mp3' })
         } else {
-          await ctx.invia({ video: { url: file }, mimetype: 'video/mp4', caption: riga('titolo', nome) })
+          await ctx.invia({ video: { url: file }, mimetype: 'video/mp4', caption: titolo })
         }
       } catch (e) {
         if (e.code === 'ENOENT') return ctx.reply('Serve yt-dlp e ffmpeg: pkg install yt-dlp ffmpeg')
         console.log('songdl ->', (e.stderr || e.message).slice(-300))
-        throw e
+        return ctx.reply('Download non riuscito, riprova.')
       } finally {
-        for (const f of fs.readdirSync(os.tmpdir()).filter(x => x.startsWith(base))) fs.rm(path.join(os.tmpdir(), f), () => {})
+        for (const f of fs.readdirSync(os.tmpdir()).filter(x => x.startsWith(nomeBase))) fs.rm(dentro(f), () => {})
       }
     },
   },

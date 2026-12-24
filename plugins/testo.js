@@ -129,7 +129,15 @@ module.exports = {
     }
 
     ctx.reagisci('📝')
-    const r = await trovaTesto(dati)
+    let trovata = null
+    if (dati.libera) {
+      try {
+        const d = await json('https://api.deezer.com/search/track?limit=1&q=' + enc(dati.libera))
+        const t = d.data && d.data[0]
+        if (t) trovata = { titolo: t.title_short || t.title, artista: t.artist.name, libera: '' }
+      } catch (e) { console.log('testo: deezer ->', e.message) }
+    }
+    const r = (trovata && await trovaTesto(trovata)) || await trovaTesto(dati)
     if (!r) return ctx.reply('Non ho trovato il testo di questa canzone.')
 
     const testa = [
